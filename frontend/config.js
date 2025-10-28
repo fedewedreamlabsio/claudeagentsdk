@@ -1,2 +1,2 @@
-// Configuration loaded from environment variables at build time
-window.BACKEND_URL = '__BACKEND_URL__'; // This will be replaced by Vercel
+// Replace with your actual Railway URL
+window.BACKEND_URL = 'wss://claudeagentsdk-production.up.railway.app/'; // 
