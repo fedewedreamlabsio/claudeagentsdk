@@ -6,6 +6,9 @@
 .env.local
 .env*.local
 
+# Build
+node_modules/
+
 # OS
 .DS_Store
 Thumbs.db
