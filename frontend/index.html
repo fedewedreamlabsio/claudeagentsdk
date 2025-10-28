@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Claude Code Web</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50">
+    <div class="max-w-4xl mx-auto p-4 h-screen flex flex-col">
+        
+        <!-- Header -->
+        <div class="bg-white rounded-lg shadow-sm p-4 mb-4">
+            <div class="flex items-center justify-between">
+                <h1 class="text-2xl font-bold text-gray-900">Claude Code Web</h1>
+                <div class="flex items-center gap-3">
+                    <div id="status" class="flex items-center gap-2">
+                        <div id="status-dot" class="w-2 h-2 rounded-full bg-gray-400"></div>
+                        <span id="status-text" class="text-sm text-gray-600">Connecting...</span>
+                    </div>
+                    <div class="text-sm text-gray-500">
+                        <span id="cost-display">Cost: $0.00</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Messages -->
+        <div id="messages" class="flex-1 bg-white rounded-lg shadow-sm p-4 overflow-y-auto mb-4 space-y-4">
+            <div class="text-center text-gray-500 text-sm">
+                <p>💡 Try slash commands like <code class="bg-gray-100 px-2 py-1 rounded">/help</code></p>
+                <p class="mt-1">Or ask to spawn agents like "Create a React component"</p>
+            </div>
+        </div>
+
+        <!-- Input -->
+        <div class="bg-white rounded-lg shadow-sm p-4">
+            <div class="flex gap-2">
+                <input 
+                    id="input" 
+                    type="text" 
+                    placeholder="Ask Claude Code anything... (try /help or slash commands)"
+                    class="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    disabled
+                />
+                <button 
+                    id="send-btn"
+                    class="px-6 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 disabled:bg-gray-300 disabled:cursor-not-allowed"
+                    disabled
+                >
+                    Send
+                </button>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const userId = 'user_' + Math.random().toString(36).substr(2, 9);
+        let ws = null;
+        let totalCost = 0;
+        let currentAssistantMessage = null;
+
+        // DOM elements
+        const messagesDiv = document.getElementById('messages');
+        const input = document.getElementById('input');
+        const sendBtn = document.getElementById('send-btn');
+        const statusDot = document.getElementById('status-dot');
+        const statusText = document.getElementById('status-text');
+        const costDisplay = document.getElementById('cost-display');
+
+        // Connect to WebSocket
+        function connect() {
+            ws = new WebSocket(`ws://localhost:8000/ws/${userId}`);
+            
+            ws.onopen = () => {
+                console.log('Connected to Claude Code');
+                statusDot.className = 'w-2 h-2 rounded-full bg-green-500';
+                statusText.textContent = 'Connected';
+                input.disabled = false;
+                sendBtn.disabled = false;
+            };
+            
+            ws.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                handleMessage(data);
+            };
+            
+            ws.onclose = () => {
+                console.log('Disconnected from Claude Code');
+                statusDot.className = 'w-2 h-2 rounded-full bg-red-500';
+                statusText.textContent = 'Disconnected';
+                input.disabled = true;
+                sendBtn.disabled = true;
+                
+                // Reconnect after 3 seconds
+                setTimeout(connect, 3000);
+            };
+            
+            ws.onerror = (error) => {
+                console.error('WebSocket error:', error);
+            };
+        }
+
+        // Handle incoming messages
+        function handleMessage(data) {
+            switch(data.type) {
+                case 'ready':
+                    console.log('Claude Code ready');
+                    break;
+                
+                case 'text':
+                    if (!currentAssistantMessage) {
+                        currentAssistantMessage = createMessageElement('assistant', '');
+                    }
+                    currentAssistantMessage.querySelector('.message-content').textContent += data.content;
+                    scrollToBottom();
+                    break;
+                
+                case 'tool_use':
+                    addToolNotification(data.tool_name, data.tool_input);
+                    break;
+                
+                case 'complete':
+                    currentAssistantMessage = null;
+                    totalCost += data.cost_usd || 0;
+                    costDisplay.textContent = `Cost: $${totalCost.toFixed(4)}`;
+                    console.log('Turn complete:', data);
+                    break;
+                
+                case 'error':
+                    addErrorMessage(data.message);
+                    break;
+            }
+        }
+
+        // Create message element
+        function createMessageElement(role, content) {
+            const div = document.createElement('div');
+            div.className = `flex ${role === 'user' ? 'justify-end' : 'justify-start'}`;
+            
+            div.innerHTML = `
+                <div class="max-w-[80%] rounded-lg p-3 ${
+                    role === 'user' 
+                        ? 'bg-blue-500 text-white' 
+                        : 'bg-gray-100 text-gray-900'
+                }">
+                    <div class="message-content whitespace-pre-wrap">${content}</div>
+                </div>
+            `;
+            
+            messagesDiv.appendChild(div);
+            return div;
+        }
+
+        // Add tool notification
+        function addToolNotification(toolName, toolInput) {
+            const div = document.createElement('div');
+            div.className = 'flex justify-center my-2';
+            
+            const inputPreview = JSON.stringify(toolInput).substring(0, 50);
+            
+            div.innerHTML = `
+                <div class="bg-yellow-50 border border-yellow-200 rounded-lg px-3 py-2 text-sm">
+                    <span class="font-semibold">🔧 ${toolName}</span>
+                    <span class="text-gray-600 ml-2">${inputPreview}...</span>
+                </div>
+            `;
+            
+            messagesDiv.appendChild(div);
+            scrollToBottom();
+        }
+
+        // Add error message
+        function addErrorMessage(message) {
+            const div = document.createElement('div');
+            div.className = 'flex justify-center my-2';
+            
+            div.innerHTML = `
+                <div class="bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-sm text-red-700">
+                    ❌ Error: ${message}
+                </div>
+            `;
+            
+            messagesDiv.appendChild(div);
+            scrollToBottom();
+        }
+
+        // Send message
+        function sendMessage() {
+            const message = input.value.trim();
+            if (!message || !ws) return;
+            
+            // Add user message to UI
+            createMessageElement('user', message);
+            
+            // Send to backend
+            ws.send(JSON.stringify({ message }));
+            
+            // Clear input
+            input.value = '';
+            scrollToBottom();
+        }
+
+        // Scroll to bottom
+        function scrollToBottom() {
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+
+        // Event listeners
+        sendBtn.addEventListener('click', sendMessage);
+        input.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') sendMessage();
+        });
+
+        // Connect on load
+        connect();
+    </script>
+</body>
+</html>
