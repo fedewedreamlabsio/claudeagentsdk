@@ -1,66 +1,120 @@
-# app.py
+"""
+Claude Code Web - Backend API
+FastAPI server with WebSocket support for Claude Agent SDK
+"""
+
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from claude_agent_sdk import ClaudeSDKClient, ClaudeAgentOptions
-from claude_agent_sdk import AssistantMessage, TextBlock, ToolUseBlock, ResultMessage
-import asyncio
-import uvicorn
+from claude_agent_sdk import AssistantMessage, TextBlock, ToolUseBlock, ResultMessage, SystemMessage
+import os
 from typing import Dict
+from dotenv import load_dotenv
 
-app = FastAPI()
+# Load environment variables
+load_dotenv()
 
-# CORS for local development
+# Create FastAPI app
+app = FastAPI(
+    title="Claude Code Web API",
+    description="Backend API for Claude Code Web interface",
+    version="0.1.0"
+)
+
+# CORS configuration
+FRONTEND_URL = os.getenv("FRONTEND_URL", "*")
+ALLOWED_ORIGINS = [
+    "http://localhost:3000",
+    "http://localhost:8000",
+    "https://*.vercel.app",
+    FRONTEND_URL
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS if FRONTEND_URL == "*" else [FRONTEND_URL],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Store active clients (in production: use Redis)
+# Store active Claude SDK clients
 active_clients: Dict[str, ClaudeSDKClient] = {}
+
+@app.get("/")
+async def root():
+    """Health check endpoint"""
+    return {
+        "status": "healthy",
+        "service": "Claude Code Web API",
+        "version": "0.1.0",
+        "active_users": len(active_clients)
+    }
+
+@app.get("/health")
+async def health():
+    """Detailed health check"""
+    return {
+        "status": "healthy",
+        "active_users": len(active_clients),
+        "claude_code_available": True,
+        "environment": "production" if os.getenv("RAILWAY_ENVIRONMENT") else "development"
+    }
 
 @app.websocket("/ws/{user_id}")
 async def websocket_endpoint(websocket: WebSocket, user_id: str):
-    """Single WebSocket connection per user for chat"""
+    """
+    WebSocket endpoint for real-time chat with Claude Code agent
+    
+    Args:
+        websocket: WebSocket connection
+        user_id: Unique identifier for the user
+    """
     await websocket.accept()
     
-    print(f"User {user_id} connected")
+    print(f"✅ User {user_id} connected")
     
     try:
-        # Create Claude SDK client for this user
+        # Create Claude SDK client with options
         options = ClaudeAgentOptions(
-            allowed_tools=["Read", "Write", "Edit", "Bash", "Grep", "Glob", "WebSearch", "WebFetch"],
+            allowed_tools=[
+                "Read", "Write", "Edit", "Bash", 
+                "Grep", "Glob", "WebSearch", "WebFetch"
+            ],
             permission_mode="acceptEdits",  # Auto-approve edits for smooth UX
-            max_turns=30
+            max_turns=30,
+            system_prompt="""You are a helpful AI assistant with access to development tools.
+            You can read, write, and edit files, run bash commands, search the web, and more.
+            Be concise and helpful in your responses."""
         )
         
+        # Create and connect client
         client = ClaudeSDKClient(options)
         await client.connect()
         active_clients[user_id] = client
         
-        # Send ready signal
+        # Send ready signal to frontend
         await websocket.send_json({"type": "ready"})
+        print(f"🚀 Claude Code ready for user {user_id}")
         
         # Main chat loop
         while True:
-            # Wait for message from frontend
+            # Receive message from frontend
             data = await websocket.receive_json()
             message = data.get("message", "")
             
             if not message:
                 continue
             
-            print(f"User {user_id}: {message}")
+            print(f"💬 User {user_id}: {message[:50]}{'...' if len(message) > 50 else ''}")
             
-            # Send to Claude Code
+            # Send message to Claude Code
             await client.query(message)
             
             # Stream response back to frontend
             async for msg in client.receive_response():
                 
-                # Text chunks
+                # Handle assistant text messages
                 if isinstance(msg, AssistantMessage):
                     for block in msg.content:
                         if isinstance(block, TextBlock):
@@ -76,7 +130,7 @@ async def websocket_endpoint(websocket: WebSocket, user_id: str):
                                 "tool_input": block.input
                             })
                 
-                # Final result
+                # Handle completion
                 if isinstance(msg, ResultMessage):
                     await websocket.send_json({
                         "type": "complete",
@@ -84,33 +138,38 @@ async def websocket_endpoint(websocket: WebSocket, user_id: str):
                         "turns": msg.num_turns,
                         "duration_ms": msg.duration_ms
                     })
+                    print(f"✅ Turn complete for user {user_id} | Cost: ${msg.total_cost_usd:.4f}")
     
     except WebSocketDisconnect:
-        print(f"User {user_id} disconnected")
+        print(f"🔌 User {user_id} disconnected")
     
     except Exception as e:
-        print(f"Error for user {user_id}: {e}")
-        await websocket.send_json({
-            "type": "error",
-            "message": str(e)
-        })
+        print(f"❌ Error for user {user_id}: {e}")
+        try:
+            await websocket.send_json({
+                "type": "error",
+                "message": str(e)
+            })
+        except:
+            pass
     
     finally:
         # Cleanup
         if user_id in active_clients:
-            await active_clients[user_id].disconnect()
+            try:
+                await active_clients[user_id].disconnect()
+            except:
+                pass
             del active_clients[user_id]
-            print(f"Cleaned up user {user_id}")
+            print(f"🧹 Cleaned up user {user_id}")
 
-@app.get("/health")
-async def health():
-    return {
-        "status": "healthy",
-        "active_users": len(active_clients)
-    }
-
+# For local development
 if __name__ == "__main__":
-    print("🚀 Starting Claude Code Web Server...")
-    print("📍 WebSocket: ws://localhost:8000/ws/{user_id}")
-    print("📍 Health: http://localhost:8000/health")
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    import uvicorn
+    port = int(os.getenv("PORT", 8000))
+    uvicorn.run(
+        "claudeagentsdk.app:app",
+        host="0.0.0.0",
+        port=port,
+        reload=True
+    )
