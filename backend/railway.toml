@@ -1,5 +1,5 @@
 [build]
-builder = "NIXPACKS"
+builder = "nixpacks"
 
 [build.nixpacksPhase]
 cmds = [
@@ -7,7 +7,4 @@ cmds = [
 ]
 
 [deploy]
-startCommand = "cd backend/src/claudeagentsdk && uvicorn app:app --host 0.0.0.0 --port $PORT"
-healthcheckPath = "/health"
-restartPolicyType = "ON_FAILURE"
-restartPolicyMaxRetries = 3
+startCommand = "uvicorn src.app:app --host 0.0.0.0 --port $PORT"
