@@ -1,0 +1,9 @@
+# nixpacks.toml
+[phases.setup]
+# Provide Node to the build image
+packages = ["nodejs_20"]
+
+[phases.install]
+# Install Claude Code CLI *locally* into /app/node_modules
+# (no globals → no PATH headaches)
+cmds = ["npm install --prefix /app @anthropic-ai/claude-code"]
