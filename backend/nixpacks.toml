@@ -1,9 +1,15 @@
 # nixpacks.toml
+
 [phases.setup]
-# Provide Node to the build image
-packages = ["nodejs_20"]
+# Extend the default pkgs (python3, gcc, etc.) and add Node
+nixPkgs = ["...", "nodejs_20"]
 
 [phases.install]
-# Install Claude Code CLI *locally* into /app/node_modules
-# (no globals → no PATH headaches)
-cmds = ["npm install --prefix /app @anthropic-ai/claude-code"]
+# Keep the default Python "pip install -r requirements.txt" AND then install Claude Code locally
+cmds = [
+  "...",
+  "npm install --prefix /app @anthropic-ai/claude-code",
+  # helpful proofs in build logs:
+  "ls -l /app/node_modules/.bin | grep claude || true",
+  "/app/node_modules/.bin/claude --version || true"
+]
