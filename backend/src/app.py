@@ -79,7 +79,7 @@ async def websocket_endpoint(websocket: WebSocket, user_id: str):
     try:
         # Create Claude SDK client with options
         options = ClaudeAgentOptions(
-            claude_cli_path=CLAUDE_CLI_PATH,
+            cli_path=CLAUDE_CLI_PATH,
             allowed_tools=[
                 "Read", "Write", "Edit", "Bash", 
                 "Grep", "Glob", "WebSearch", "WebFetch"
