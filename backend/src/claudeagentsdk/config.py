@@ -54,7 +54,11 @@ class Settings(BaseSettings):
     def _validate_workspace(self) -> "Settings":
         workspace = Path(self.workspace_root)
         if not workspace.exists():
-            raise ValueError(f"workspace_root does not exist: {workspace}")
+            # Create the workspace directory if it doesn't exist (for Railway/production)
+            try:
+                workspace.mkdir(parents=True, exist_ok=True)
+            except Exception as e:
+                raise ValueError(f"workspace_root does not exist and cannot be created: {workspace}. Error: {e}")
         return self
 
 
