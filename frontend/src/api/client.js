@@ -4,6 +4,14 @@ import useAuthStore from '../store/useAuthStore.js';
 
 const apiBase = import.meta.env.VITE_API_URL || (typeof __API_URL__ !== 'undefined' ? __API_URL__ : 'http://localhost:8000');
 
+// DEBUG: Log the API URL to console (remove after debugging)
+console.log('[DEBUG] API Configuration:', {
+  'import.meta.env.VITE_API_URL': import.meta.env.VITE_API_URL,
+  '__API_URL__': typeof __API_URL__ !== 'undefined' ? __API_URL__ : 'undefined',
+  'Final apiBase': apiBase,
+  'Protocol': apiBase.startsWith('https') ? 'SECURE' : 'INSECURE'
+});
+
 const client = axios.create({
   baseURL: apiBase,
   withCredentials: false,
