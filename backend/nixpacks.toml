@@ -5,9 +5,11 @@
 nixPkgs = ["...", "nodejs_20"]
 
 [phases.install]
-# Keep the default Python "pip install -r requirements.txt" AND then install Claude Code locally
+# Install Python dependencies with Poetry and install Claude Code locally
 cmds = [
-  "...",
+  "pip install poetry",
+  "poetry config virtualenvs.create false",
+  "poetry install --no-dev --no-interaction --no-ansi",
   "npm install --prefix /app @anthropic-ai/claude-code",
   # helpful proofs in build logs:
   "ls -l /app/node_modules/.bin | grep claude || true",
