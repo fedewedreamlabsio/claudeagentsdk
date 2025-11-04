@@ -1,0 +1,82 @@
+from functools import lru_cache
+from pathlib import Path
+from typing import List
+
+from pydantic import Field, ValidationError, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    database_url: str = Field(default="sqlite:///./app.db")
+    jwt_secret_key: str = Field(..., alias="JWT_SECRET_KEY")
+    jwt_algorithm: str = Field(default="HS256")
+    access_token_expire_minutes: int = Field(default=60 * 24)
+    workspace_root: str = Field(default_factory=lambda: str(Path(__file__).resolve().parents[2]))
+    claude_cli_path: str = Field(default="/app/node_modules/.bin/claude")
+    permitted_static_extensions: List[str] = Field(
+        default=[
+            ".py",
+            ".js",
+            ".ts",
+            ".tsx",
+            ".jsx",
+            ".json",
+            ".md",
+            ".txt",
+            ".html",
+            ".css",
+            ".yml",
+            ".yaml",
+            ".toml",
+        ]
+    )
+
+    @field_validator("workspace_root")
+    @classmethod
+    def _normalize_workspace_root(cls, value: str) -> str:
+        return str(Path(value).resolve())
+
+    @field_validator("claude_cli_path")
+    @classmethod
+    def _expand_cli_path(cls, value: str) -> str:
+        return str(Path(value).expanduser())
+
+    @field_validator("jwt_secret_key")
+    @classmethod
+    def _ensure_secret_key(cls, value: str) -> str:
+        if not value or value.strip() == "change-me":
+            raise ValueError("JWT_SECRET_KEY must be provided and cannot use the default placeholder")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_workspace(self) -> "Settings":
+        workspace = Path(self.workspace_root)
+        if not workspace.exists():
+            raise ValueError(f"workspace_root does not exist: {workspace}")
+        return self
+
+
+@lru_cache
+def get_settings() -> Settings:
+    try:
+        return Settings()
+    except ValidationError as exc:  # pragma: no cover - catastrophic misconfiguration
+        raise RuntimeError("Invalid application configuration") from exc
+
+
+def runtime_warnings(settings: Settings) -> List[str]:
+    warnings: List[str] = []
+    cli_path = Path(settings.claude_cli_path)
+    if not cli_path.exists():
+        warnings.append(f"Claude CLI not found at {cli_path}. Live tool execution will fail until it is installed.")
+
+    db_url = settings.database_url
+    if db_url.startswith("sqlite"):
+        db_path = Path(db_url.replace("sqlite:///", "")).resolve()
+        db_parent = db_path.parent
+        if not db_parent.exists():
+            warnings.append(f"SQLite parent directory missing: {db_parent}")
+
+    return warnings

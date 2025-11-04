@@ -1,2 +1,2 @@
-// Replace with your actual Railway URL
-window.BACKEND_URL = 'wss://claudeagentsdk-production.up.railway.app'; // 
+// Legacy placeholder kept for backward compatibility with earlier static builds.
+window.BACKEND_URL = window.BACKEND_URL || 'ws://localhost:8000';

@@ -1,0 +1,29 @@
+import pytest
+
+from claudeagentsdk import config
+
+
+@pytest.fixture(autouse=True)
+def clear_settings_cache():
+    config.get_settings.cache_clear()
+    yield
+    config.get_settings.cache_clear()
+
+
+def test_get_settings_requires_secret(monkeypatch):
+    monkeypatch.delenv("JWT_SECRET_KEY", raising=False)
+
+    with pytest.raises(RuntimeError):
+        config.get_settings()
+
+
+def test_runtime_warnings_detect_missing_dependencies(monkeypatch, tmp_path):
+    monkeypatch.setenv("JWT_SECRET_KEY", "config-test-secret")
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'db' / 'app.db'}")
+    monkeypatch.setenv("CLAUDE_CLI_PATH", str(tmp_path / "bin" / "claude"))
+
+    settings = config.get_settings()
+
+    warnings = config.runtime_warnings(settings)
+    assert any("Claude CLI not found" in message for message in warnings)
+    assert any("SQLite parent directory missing" in message for message in warnings)

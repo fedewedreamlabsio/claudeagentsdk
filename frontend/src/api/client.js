@@ -1,0 +1,61 @@
+import axios from 'axios';
+
+import useAuthStore from '../store/useAuthStore.js';
+
+const apiBase = import.meta.env.VITE_API_URL || (typeof __API_URL__ !== 'undefined' ? __API_URL__ : 'http://localhost:8000');
+
+const client = axios.create({
+  baseURL: apiBase,
+  withCredentials: false,
+});
+
+client.interceptors.request.use((config) => {
+  const token = useAuthStore.getState().token;
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+export const buildWebSocketUrl = (workspaceId, token) => {
+  const wsBase = import.meta.env.VITE_WS_URL || apiBase;
+  const url = new URL(wsBase.replace(/^http/, 'ws'));
+  url.pathname = `/ws/${workspaceId}`;
+  url.searchParams.set('token', token);
+  return url.toString();
+};
+
+export const api = {
+  // Auth
+  register: (payload) => client.post('/api/auth/register', payload),
+  login: (payload) => client.post('/api/auth/login', payload),
+  me: () => client.get('/api/auth/me'),
+
+  // Workspaces
+  listWorkspaces: () => client.get('/api/workspaces'),
+  createWorkspace: (payload) => client.post('/api/workspaces', payload),
+  getWorkspace: (workspaceId) => client.get(`/api/workspaces/${workspaceId}`),
+  deleteWorkspace: (workspaceId) => client.delete(`/api/workspaces/${workspaceId}`),
+
+  // Workspace Files
+  listWorkspaceFiles: (workspaceId) => client.get(`/api/workspaces/${workspaceId}/files`),
+  uploadFile: (workspaceId, file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return client.post(`/api/workspaces/${workspaceId}/files`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    });
+  },
+  deleteFile: (workspaceId, fileId) => client.delete(`/api/workspaces/${workspaceId}/files/${fileId}`),
+
+  // Sessions (kept for backward compatibility)
+  listSessions: () => client.get('/api/sessions'),
+  createSession: (payload) => client.post('/api/sessions', payload),
+  getSessionDetail: (sessionId) => client.get(`/api/sessions/${sessionId}`),
+
+  // Files (legacy - for workspace root browsing)
+  getFileTree: () => client.get('/api/files/tree'),
+  getFileContent: (path) => client.get('/api/files/content', { params: { path } }),
+};
+
+export default client;

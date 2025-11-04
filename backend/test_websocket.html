@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebSocket Test - No Auth Required</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+        }
+        #messages {
+            border: 1px solid #ccc;
+            height: 400px;
+            overflow-y: auto;
+            padding: 10px;
+            margin: 20px 0;
+            background: #f5f5f5;
+        }
+        .message {
+            margin: 10px 0;
+            padding: 8px;
+            background: white;
+            border-radius: 4px;
+        }
+        .user { background: #e3f2fd; }
+        .assistant { background: #f1f8e9; }
+        .error { background: #ffebee; color: #c62828; }
+        .status { background: #fff3e0; color: #e65100; }
+        input, button {
+            padding: 10px;
+            font-size: 14px;
+        }
+        input {
+            width: 70%;
+            margin-right: 10px;
+        }
+        button {
+            background: #2196F3;
+            color: white;
+            border: none;
+            cursor: pointer;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        #status {
+            padding: 10px;
+            margin-bottom: 20px;
+            border-radius: 4px;
+            font-weight: bold;
+        }
+        .connected { background: #c8e6c9; color: #2e7d32; }
+        .disconnected { background: #ffcdd2; color: #c62828; }
+        .connecting { background: #fff9c4; color: #f57f17; }
+    </style>
+</head>
+<body>
+    <h1>🧪 WebSocket Test (No Auth)</h1>
+    <p>Testing connection to <code>ws://localhost:8000/ws/test123</code></p>
+
+    <div id="status" class="disconnected">Status: Disconnected</div>
+
+    <div id="messages"></div>
+
+    <div>
+        <input type="text" id="input" placeholder="Type a message..." disabled>
+        <button id="send" disabled>Send</button>
+    </div>
+
+    <script>
+        const messagesDiv = document.getElementById('messages');
+        const input = document.getElementById('input');
+        const sendBtn = document.getElementById('send');
+        const statusDiv = document.getElementById('status');
+
+        let ws = null;
+
+        function addMessage(type, content) {
+            const div = document.createElement('div');
+            div.className = `message ${type}`;
+            div.textContent = content;
+            messagesDiv.appendChild(div);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+
+        function updateStatus(text, className) {
+            statusDiv.textContent = `Status: ${text}`;
+            statusDiv.className = className;
+        }
+
+        function connect() {
+            addMessage('status', '🔌 Connecting to WebSocket...');
+            updateStatus('Connecting...', 'connecting');
+
+            ws = new WebSocket('ws://localhost:8000/ws/test123');
+
+            ws.onopen = () => {
+                console.log('✅ WebSocket connected');
+                addMessage('status', '✅ Connected! Waiting for ready signal...');
+                updateStatus('Connected', 'connected');
+                input.disabled = false;
+                sendBtn.disabled = false;
+            };
+
+            ws.onclose = (event) => {
+                console.log('❌ WebSocket closed:', event.code, event.reason);
+                addMessage('error', `❌ Disconnected (code: ${event.code})`);
+                updateStatus('Disconnected', 'disconnected');
+                input.disabled = true;
+                sendBtn.disabled = true;
+            };
+
+            ws.onerror = (error) => {
+                console.error('❌ WebSocket error:', error);
+                addMessage('error', '❌ Connection error!');
+            };
+
+            ws.onmessage = (event) => {
+                console.log('📨 Message received:', event.data);
+                try {
+                    const data = JSON.parse(event.data);
+                    console.log('📦 Parsed data:', data);
+
+                    switch(data.type) {
+                        case 'ready':
+                            addMessage('status', '🟢 Claude Code ready!');
+                            break;
+                        case 'text':
+                            addMessage('assistant', `🤖 ${data.content}`);
+                            break;
+                        case 'tool_use':
+                            addMessage('status', `🔧 Tool: ${data.tool_name}`);
+                            break;
+                        case 'complete':
+                            addMessage('status', `✅ Complete! Cost: $${data.cost_usd || 0}`);
+                            break;
+                        case 'error':
+                            addMessage('error', `❌ Error: ${data.message}`);
+                            break;
+                        default:
+                            addMessage('status', `📨 ${data.type}: ${JSON.stringify(data)}`);
+                    }
+                } catch (e) {
+                    addMessage('error', `Failed to parse: ${event.data}`);
+                }
+            };
+        }
+
+        function sendMessage() {
+            const message = input.value.trim();
+            if (!message || !ws || ws.readyState !== WebSocket.OPEN) {
+                return;
+            }
+
+            addMessage('user', `👤 ${message}`);
+            console.log('📤 Sending:', message);
+
+            ws.send(JSON.stringify({ message: message }));
+            input.value = '';
+        }
+
+        sendBtn.addEventListener('click', sendMessage);
+        input.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') sendMessage();
+        });
+
+        // Auto-connect on load
+        connect();
+
+        console.log('🧪 Test page loaded. Check backend terminal for connection logs.');
+    </script>
+</body>
+</html>

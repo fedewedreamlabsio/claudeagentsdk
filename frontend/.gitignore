@@ -8,6 +8,9 @@
 
 # Build
 node_modules/
+dist/
+coverage/
+.vite/
 
 # OS
 .DS_Store

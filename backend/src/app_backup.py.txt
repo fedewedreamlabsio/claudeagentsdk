@@ -1,0 +1,26 @@
+# BACKUP FIX if still timing out:
+# Replace lines 137-148 with:
+
+# Create Claude SDK client with full environment inheritance
+import os
+subprocess_env = os.environ.copy()
+
+# Ensure critical variables are set
+subprocess_env["ANTHROPIC_API_KEY"] = os.getenv("ANTHROPIC_API_KEY", "")
+subprocess_env["PATH"] = os.getenv("PATH", "")
+subprocess_env["USERPROFILE"] = os.getenv("USERPROFILE", "")
+subprocess_env["HOME"] = os.getenv("HOME", os.getenv("USERPROFILE", ""))
+
+options = ClaudeAgentOptions(
+    cli_path=settings.claude_cli_path,
+    allowed_tools=["Read", "Write", "Edit", "Bash", "Grep", "Glob", "WebSearch", "WebFetch"],
+    permission_mode="acceptEdits",
+    max_turns=30,
+    env=subprocess_env,  # Pass full environment
+    cwd=str(Path(settings.workspace_root)),  # Ensure it's a string
+    system_prompt="""You are a helpful AI assistant with access to development tools.
+You can read, write, and edit files, run bash commands, search the web, and more.
+Be concise and helpful in your responses."""
+)
+
+client = ClaudeSDKClient(options)

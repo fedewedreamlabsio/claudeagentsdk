@@ -1,178 +1,350 @@
-"""
-Claude Code Web - Backend API
-FastAPI server with WebSocket support for Claude Agent SDK
-"""
-
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.middleware.cors import CORSMiddleware
-from claude_agent_sdk import ClaudeSDKClient, ClaudeAgentOptions
-from claude_agent_sdk import AssistantMessage, TextBlock, ToolUseBlock, ResultMessage, SystemMessage
+import asyncio
+import logging
 import os
-from typing import Dict
+import sys
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict, List, Optional
+from uuid import UUID
+
 from dotenv import load_dotenv
 
-# Load environment variables
-load_dotenv()
+# Load .env file to make environment variables available to Claude SDK
+env_path = Path(__file__).parent.parent / ".env"
+load_dotenv(dotenv_path=env_path)
 
-CLAUDE_CLI_PATH = os.getenv("CLAUDE_CLI", "/app/node_modules/.bin/claude")
+# Fix for Windows: Set event loop policy to support subprocesses
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
 
-# Create FastAPI app
+from claude_agent_sdk import (
+    AssistantMessage,
+    ClaudeAgentOptions,
+    ClaudeSDKClient,
+    ResultMessage,
+    TextBlock,
+    ToolUseBlock,
+)
+from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security.utils import get_authorization_scheme_param
+from sqlalchemy.orm import Session
+
+from claudeagentsdk.config import get_settings, runtime_warnings
+from claudeagentsdk.db import get_session, init_db
+from claudeagentsdk.models import Message, MessageRole, ToolEvent, User, Workspace, WorkspaceSession
+from claudeagentsdk.routers import auth as auth_router
+from claudeagentsdk.routers import files as files_router
+from claudeagentsdk.routers import sessions as sessions_router
+from claudeagentsdk.routers import workspaces as workspaces_router
+from claudeagentsdk.security import decode_access_token
+
+
+logger = logging.getLogger(__name__)
+
+settings = get_settings()
+
+
+class ActiveClaudeSession:
+    def __init__(self, client: ClaudeSDKClient, user_id: UUID) -> None:
+        self.client = client
+        self.user_id = user_id
+        self.pending_tool_event_ids: List[UUID] = []
+
+
+active_sessions: Dict[UUID, ActiveClaudeSession] = {}
+active_sessions_lock = asyncio.Lock()
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    for warning in runtime_warnings(settings):
+        logger.warning(warning)
+    init_db()
+    yield
+
+
 app = FastAPI(
-    title="Claude Code Web API",
-    description="Backend API for Claude Code Web interface",
-    version="0.1.0"
+    title="Claude Agent Workspace API",
+    description="Backend API powering the Claude agent workspace",
+    version="1.0.0",
+    lifespan=lifespan,
 )
 
-# CORS configuration
-FRONTEND_URL = os.getenv("FRONTEND_URL", "*")
-ALLOWED_ORIGINS = [
+
+frontend_url = os.getenv("FRONTEND_URL", "")
+default_origins = [
     "http://localhost:3000",
-    "http://localhost:8000",
-    "https://*.vercel.app",
-    FRONTEND_URL
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
 ]
+allow_origins = default_origins
+if frontend_url:
+    allow_origins = [frontend_url]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS if FRONTEND_URL == "*" else [FRONTEND_URL],
+    allow_origins=allow_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Store active Claude SDK clients
-active_clients: Dict[str, ClaudeSDKClient] = {}
+app.include_router(auth_router.router)
+app.include_router(workspaces_router.router)
+app.include_router(sessions_router.router)
+app.include_router(files_router.router)
+
 
 @app.get("/")
 async def root():
-    """Health check endpoint"""
+    async with active_sessions_lock:
+        active_count = len(active_sessions)
     return {
         "status": "healthy",
-        "service": "Claude Code Web API",
-        "version": "0.1.0",
-        "active_users": len(active_clients)
+        "service": "Claude Agent Workspace API",
+        "version": "1.0.0",
+        "active_sessions": active_count,
     }
+
 
 @app.get("/health")
 async def health():
-    """Detailed health check"""
+    async with active_sessions_lock:
+        active_count = len(active_sessions)
     return {
         "status": "healthy",
-        "active_users": len(active_clients),
-        "claude_code_available": True,
-        "environment": "production" if os.getenv("RAILWAY_ENVIRONMENT") else "development"
+        "active_sessions": active_count,
+        "environment": "production" if os.getenv("RAILWAY_ENVIRONMENT") else "development",
     }
 
-@app.websocket("/ws/{user_id}")
-async def websocket_endpoint(websocket: WebSocket, user_id: str):
-    """
-    WebSocket endpoint for real-time chat with Claude Code agent
-    
-    Args:
-        websocket: WebSocket connection
-        user_id: Unique identifier for the user
-    """
+
+@app.websocket("/ws/{workspace_id}")
+async def websocket_endpoint(
+    websocket: WebSocket,
+    workspace_id: UUID,
+    session: Session = Depends(get_session),
+):
+    token = _extract_token(websocket)
+    user = _authenticate_token(token, session)
+
+    # Verify user owns workspace
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != user.id:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
     await websocket.accept()
-    
-    print(f"✅ User {user_id} connected")
-    
+
+    # Create a new WorkspaceSession for this chat session
+    workspace_session = WorkspaceSession(
+        user_id=user.id,
+        title=f"Session in {workspace.name}",
+    )
+    session.add(workspace_session)
+    session.commit()
+    session.refresh(workspace_session)
+
+    # Create Claude SDK client - working in workspace directory
+    options = ClaudeAgentOptions(
+        cli_path=settings.claude_cli_path,
+        allowed_tools=["Read", "Write", "Edit", "Bash", "Grep", "Glob", "WebSearch", "WebFetch"],
+        permission_mode="acceptEdits",
+        max_turns=30,
+        cwd=workspace.directory_path,  # 🎯 Key change - Claude works in workspace dir!
+        system_prompt=f"""You are a helpful AI assistant with access to development tools.
+You are currently working in workspace: "{workspace.name}"
+Working directory: {workspace.directory_path}
+
+You can read, write, and edit files, run bash commands, search the web, and more.
+All files you create will be in this workspace directory.
+Be concise and helpful in your responses."""
+    )
+
+    client = ClaudeSDKClient(options)
+
     try:
-        # Create Claude SDK client with options
-        options = ClaudeAgentOptions(
-            cli_path=CLAUDE_CLI_PATH,
-            allowed_tools=[
-                "Read", "Write", "Edit", "Bash", 
-                "Grep", "Glob", "WebSearch", "WebFetch"
-            ],
-            permission_mode="acceptEdits",  # Auto-approve edits for smooth UX
-            max_turns=30,
-            system_prompt="""You are a helpful AI assistant with access to development tools.
-            You can read, write, and edit files, run bash commands, search the web, and more.
-            Be concise and helpful in your responses."""
-        )
-        
-        # Create and connect client
-        client = ClaudeSDKClient(options)
         await client.connect()
-        active_clients[user_id] = client
-        
-        # Send ready signal to frontend
-        await websocket.send_json({"type": "ready"})
-        print(f"🚀 Claude Code ready for user {user_id}")
-        
-        # Main chat loop
+    except Exception as exc:  # pragma: no cover - connectivity failure
+        logger.exception("Failed to connect to Claude SDK for workspace %s", workspace_id)
+        error_message = str(exc) if str(exc) else f"{type(exc).__name__}"
+        await websocket.send_json({"type": "error", "message": f"Failed to start Claude Code: {error_message}"})
+        await websocket.close(code=status.WS_1011_INTERNAL_ERROR)
+        return
+
+    async with active_sessions_lock:
+        active_sessions[workspace_session.id] = ActiveClaudeSession(client=client, user_id=user.id)
+
+    await websocket.send_json({
+        "type": "ready",
+        "session_id": str(workspace_session.id),
+        "workspace_id": str(workspace_id),
+        "workspace_name": workspace.name
+    })
+
+    try:
         while True:
-            # Receive message from frontend
-            data = await websocket.receive_json()
-            message = data.get("message", "")
-            
-            if not message:
+            payload = await websocket.receive_json()
+            message_text = payload.get("message", "").strip()
+            if not message_text:
                 continue
-            
-            print(f"💬 User {user_id}: {message[:50]}{'...' if len(message) > 50 else ''}")
-            
-            # Send message to Claude Code
-            await client.query(message)
-            
-            # Stream response back to frontend
+
+            _store_message(session, workspace_session, MessageRole.USER, message_text)
+
+            await client.query(message_text)
+
+            assistant_chunks: List[str] = []
             async for msg in client.receive_response():
-                
-                # Handle assistant text messages
                 if isinstance(msg, AssistantMessage):
                     for block in msg.content:
                         if isinstance(block, TextBlock):
-                            await websocket.send_json({
-                                "type": "text",
-                                "content": block.text
-                            })
-                        
+                            assistant_chunks.append(block.text)
+                            await websocket.send_json({"type": "text", "content": block.text})
                         elif isinstance(block, ToolUseBlock):
-                            await websocket.send_json({
-                                "type": "tool_use",
-                                "tool_name": block.name,
-                                "tool_input": block.input
-                            })
-                
-                # Handle completion
+                            event = _store_tool_event(session, workspace_session, block)
+                            await websocket.send_json(
+                                {
+                                    "type": "tool_event",
+                                    "tool_name": block.name,
+                                    "tool_input": block.input,
+                                    "event_id": str(event.id),
+                                    "status": event.status,
+                                }
+                            )
                 if isinstance(msg, ResultMessage):
-                    await websocket.send_json({
-                        "type": "complete",
-                        "cost_usd": msg.total_cost_usd,
-                        "turns": msg.num_turns,
-                        "duration_ms": msg.duration_ms
-                    })
-                    print(f"✅ Turn complete for user {user_id} | Cost: ${msg.total_cost_usd:.4f}")
-    
-    except WebSocketDisconnect:
-        print(f"🔌 User {user_id} disconnected")
-    
-    except Exception as e:
-        print(f"❌ Error for user {user_id}: {e}")
-        try:
-            await websocket.send_json({
-                "type": "error",
-                "message": str(e)
-            })
-        except:
-            pass
-    
-    finally:
-        # Cleanup
-        if user_id in active_clients:
-            try:
-                await active_clients[user_id].disconnect()
-            except:
-                pass
-            del active_clients[user_id]
-            print(f"🧹 Cleaned up user {user_id}")
+                    assistant_response = "".join(assistant_chunks).strip()
+                    if assistant_response:
+                        _store_message(session, workspace_session, MessageRole.ASSISTANT, assistant_response)
 
-# For local development
+                    _finalize_tool_events(session, workspace_session)
+
+                    workspace_session.total_cost_usd = msg.total_cost_usd or workspace_session.total_cost_usd
+                    workspace_session.updated_at = datetime.now(timezone.utc)
+                    session.add(workspace_session)
+                    session.commit()
+                    session.refresh(workspace_session)
+
+                    await websocket.send_json(
+                        {
+                            "type": "complete",
+                            "cost_usd": msg.total_cost_usd,
+                            "turns": msg.num_turns,
+                            "duration_ms": msg.duration_ms,
+                        }
+                    )
+    except WebSocketDisconnect:
+        logger.info("Websocket disconnected for session %s", workspace_session.id)
+    except Exception as exc:
+        logger.exception("Unhandled websocket error for session %s", workspace_session.id)
+        await websocket.send_json({"type": "error", "message": str(exc)})
+    finally:
+        await _cleanup_session(workspace_session.id, session, workspace_session)
+
+
+def _extract_token(websocket: WebSocket) -> Optional[str]:
+    token = websocket.query_params.get("token")
+    if token:
+        return token
+
+    auth_header = websocket.headers.get("Authorization")
+    if auth_header:
+        scheme, credentials = get_authorization_scheme_param(auth_header)
+        if scheme.lower() == "bearer":
+            return credentials
+
+    return None
+
+
+def _authenticate_token(token: Optional[str], session: Session) -> User:
+    if not token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing token")
+
+    try:
+        payload = decode_access_token(token)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+
+    user_id = payload.get("sub")
+    if not user_id:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+
+    try:
+        target_id = UUID(str(user_id))
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+
+    user = session.get(User, target_id)
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+
+    return user
+
+
+def _store_message(session: Session, workspace_session: WorkspaceSession, role: MessageRole, content: str) -> None:
+    message = Message(session_id=workspace_session.id, role=role, content=content)
+    workspace_session.updated_at = datetime.now(timezone.utc)
+    session.add(message)
+    session.add(workspace_session)
+    session.commit()
+    session.refresh(workspace_session)
+
+
+def _store_tool_event(session: Session, workspace_session: WorkspaceSession, block: ToolUseBlock) -> ToolEvent:
+    event = ToolEvent(
+        session_id=workspace_session.id,
+        tool_name=block.name,
+        status="running",
+        input=block.input,
+    )
+    workspace_session.last_tool_name = block.name
+    workspace_session.updated_at = datetime.now(timezone.utc)
+    session.add(event)
+    session.add(workspace_session)
+    session.commit()
+    session.refresh(workspace_session)
+    async_session = active_sessions.get(workspace_session.id)
+    if async_session:
+        async_session.pending_tool_event_ids.append(event.id)
+    return event
+
+
+def _finalize_tool_events(session: Session, workspace_session: WorkspaceSession, *, final_status: str = "completed") -> None:
+    runtime = active_sessions.get(workspace_session.id)
+    if not runtime:
+        return
+
+    if not runtime.pending_tool_event_ids:
+        return
+
+    for event_id in runtime.pending_tool_event_ids:
+        event = session.get(ToolEvent, event_id)
+        if event:
+            event.status = final_status
+            session.add(event)
+    runtime.pending_tool_event_ids.clear()
+    session.commit()
+
+
+async def _cleanup_session(session_id: UUID, session: Optional[Session], workspace_session: Optional[WorkspaceSession]) -> None:
+    if session and workspace_session:
+        try:
+            _finalize_tool_events(session, workspace_session, final_status="cancelled")
+        except Exception:  # pragma: no cover - best effort cleanup
+            logger.exception("Failed to finalize tool events for session %s", session_id)
+
+    async with active_sessions_lock:
+        runtime = active_sessions.pop(session_id, None)
+
+    if runtime:
+        try:
+            await runtime.client.disconnect()
+        except Exception:  # pragma: no cover - best effort cleanup
+            pass
+
+
 if __name__ == "__main__":
     import uvicorn
+
     port = int(os.getenv("PORT", 8000))
-    uvicorn.run(
-        "claudeagentsdk.app:app",
-        host="0.0.0.0",
-        port=port,
-        reload=True
-    )
+    uvicorn.run("app:app", host="0.0.0.0", port=port, reload=True)

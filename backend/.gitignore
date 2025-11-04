@@ -19,6 +19,12 @@ poetry.lock
 .env
 .env.local
 .env*.local
+test_app.db
+app.db
+*.db
+
+# Workspaces (local development only)
+workspaces/
 
 # IDEs
 .vscode/

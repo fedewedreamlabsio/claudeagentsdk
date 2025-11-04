@@ -1,0 +1,108 @@
+from datetime import datetime, timezone
+from enum import Enum
+from typing import List, Optional
+from uuid import UUID, uuid4
+
+from sqlalchemy import JSON, Column
+from sqlmodel import Field, Relationship, SQLModel
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class TimestampMixin(SQLModel, table=False):
+    created_at: datetime = Field(default_factory=_utc_now, nullable=False)
+    updated_at: datetime = Field(default_factory=_utc_now, nullable=False)
+
+
+class User(TimestampMixin, table=True):
+    __tablename__ = "users"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    email: str = Field(unique=True, index=True)
+    hashed_password: str
+
+    workspaces: List["Workspace"] = Relationship(back_populates="owner")
+    sessions: List["WorkspaceSession"] = Relationship(back_populates="user")
+
+
+class Workspace(TimestampMixin, table=True):
+    """Persistent project workspace with its own directory and files"""
+    __tablename__ = "workspaces"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    name: str = Field(max_length=200, index=True)
+    description: Optional[str] = Field(default=None, max_length=1000)
+    owner_id: UUID = Field(foreign_key="users.id", index=True)
+    directory_path: str = Field(max_length=500, unique=True)  # /data/workspaces/{workspace_id}
+
+    owner: Optional[User] = Relationship(back_populates="workspaces")
+    files: List["WorkspaceFile"] = Relationship(back_populates="workspace", sa_relationship_kwargs={"cascade": "all, delete-orphan"})
+
+
+class WorkspaceFile(TimestampMixin, table=True):
+    """Track files uploaded to workspaces"""
+    __tablename__ = "workspace_files"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    workspace_id: UUID = Field(foreign_key="workspaces.id", index=True)
+    filename: str = Field(max_length=255)  # Sanitized filename
+    original_filename: str = Field(max_length=255)  # User's original filename
+    file_size: int  # Bytes
+    mime_type: Optional[str] = Field(default=None, max_length=100)
+    uploaded_by: UUID = Field(foreign_key="users.id")
+
+    workspace: Optional[Workspace] = Relationship(back_populates="files")
+
+
+class SessionStatus(str, Enum):
+    ACTIVE = "active"
+    COMPLETED = "completed"
+    ERROR = "error"
+
+
+class WorkspaceSession(TimestampMixin, table=True):
+    __tablename__ = "workspace_sessions"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    user_id: UUID = Field(foreign_key="users.id")
+    title: str = Field(default="Untitled Session", max_length=200)
+    status: SessionStatus = Field(default=SessionStatus.ACTIVE)
+    last_tool_name: Optional[str] = Field(default=None, max_length=100)
+    total_cost_usd: float = Field(default=0.0)
+
+    user: Optional[User] = Relationship(back_populates="sessions")
+    messages: List["Message"] = Relationship(back_populates="session")
+    tool_events: List["ToolEvent"] = Relationship(back_populates="session")
+
+
+class MessageRole(str, Enum):
+    USER = "user"
+    ASSISTANT = "assistant"
+    SYSTEM = "system"
+
+
+class Message(TimestampMixin, table=True):
+    __tablename__ = "messages"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    session_id: UUID = Field(foreign_key="workspace_sessions.id", index=True)
+    role: MessageRole = Field()
+    content: str
+    context: Optional[dict] = Field(default=None, sa_column=Column(JSON))
+
+    session: Optional[WorkspaceSession] = Relationship(back_populates="messages")
+
+
+class ToolEvent(TimestampMixin, table=True):
+    __tablename__ = "tool_events"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    session_id: UUID = Field(foreign_key="workspace_sessions.id", index=True)
+    tool_name: str
+    status: str = Field(default="started")
+    input: Optional[dict] = Field(default=None, sa_column=Column(JSON))
+    output: Optional[dict] = Field(default=None, sa_column=Column(JSON))
+
+    session: Optional[WorkspaceSession] = Relationship(back_populates="tool_events")
