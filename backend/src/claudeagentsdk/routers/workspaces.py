@@ -5,6 +5,7 @@ import shutil
 import re
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi.responses import PlainTextResponse
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -186,6 +187,39 @@ def list_workspace_files(
         )
         for f in files
     ]
+
+
+@router.get("/{workspace_id}/files/{file_id}/content", response_class=PlainTextResponse)
+def get_file_content(
+    workspace_id: UUID,
+    file_id: UUID,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Get file content from workspace"""
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    workspace_file = session.get(WorkspaceFile, file_id)
+    if not workspace_file or workspace_file.workspace_id != workspace_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
+
+    # Read file content
+    file_path = Path(workspace.directory_path) / workspace_file.filename
+    if not file_path.exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found on disk")
+
+    try:
+        # Try UTF-8 first for text files
+        content = file_path.read_text(encoding='utf-8')
+        return content
+    except UnicodeDecodeError:
+        # If it fails, return binary as base64 or error
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="File is binary and cannot be displayed as text"
+        )
 
 
 @router.delete("/{workspace_id}/files/{file_id}", status_code=status.HTTP_204_NO_CONTENT)

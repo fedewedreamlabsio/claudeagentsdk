@@ -5,6 +5,7 @@ import { api } from './api/client.js';
 import useAuthStore from './store/useAuthStore.js';
 import AuthPage from './pages/AuthPage.jsx';
 import WorkspacePage from './pages/WorkspacePageNew.jsx';
+import FilesPage from './pages/FilesPage.jsx';
 
 const FullscreenLoader = ({ message = 'Loading workspace…' }) => (
   <div className="flex h-screen w-full items-center justify-center bg-slate-950 text-slate-300">
@@ -94,6 +95,22 @@ const App = () => {
         element={
           <ProtectedRoute ready={ready}>
             <WorkspacePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/workspace/:workspaceId"
+        element={
+          <ProtectedRoute ready={ready}>
+            <WorkspacePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/workspace/:workspaceId/files"
+        element={
+          <ProtectedRoute ready={ready}>
+            <FilesPage />
           </ProtectedRoute>
         }
       />
