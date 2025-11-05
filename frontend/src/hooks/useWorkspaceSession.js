@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { api, buildWebSocketUrl } from '../api/client.js';
 import useAuthStore from '../store/useAuthStore.js';
+import useWorkspaceSessionStore from '../store/useWorkspaceSessionStore.js';
 
 const convertMessage = (message) => ({
   id: message.id,
@@ -20,51 +21,124 @@ const convertToolEvent = (event) => ({
   output: event.output,
 });
 
-export const useWorkspaceSession = (sessionId) => {
+const normalizeOptions = (input) => {
+  if (!input) {
+    return { workspaceId: null, sessionId: null };
+  }
+
+  if (typeof input === 'string') {
+    return { workspaceId: null, sessionId: input };
+  }
+
+  return {
+    workspaceId: input.workspaceId ?? null,
+    sessionId: input.sessionId ?? null,
+  };
+};
+
+export const useWorkspaceSession = (options) => {
+  const { workspaceId, sessionId: providedSessionId } = normalizeOptions(options);
+
   const token = useAuthStore((state) => state.token);
+  const sessionMap = useWorkspaceSessionStore((state) => state.sessionMap);
+  const persistSessionId = useWorkspaceSessionStore((state) => state.setSessionId);
+  const clearPersistedSessionId = useWorkspaceSessionStore((state) => state.clearSessionId);
+
+  const storedSessionId = workspaceId ? sessionMap[workspaceId] ?? null : null;
+  const resumeSessionId = storedSessionId || providedSessionId || null;
+
+  const [currentSessionId, setCurrentSessionId] = useState(resumeSessionId);
   const [messages, setMessages] = useState([]);
   const [toolEvents, setToolEvents] = useState([]);
   const [connectionStatus, setConnectionStatus] = useState('idle');
   const [isProcessing, setIsProcessing] = useState(false);
   const [totalCostUsd, setTotalCostUsd] = useState(0);
   const wsRef = useRef(null);
+  const resumeSessionIdRef = useRef(resumeSessionId);
+  const workspaceIdRef = useRef(workspaceId);
+  const lastFetchedSessionIdRef = useRef(null);
 
   useEffect(() => {
-    if (!sessionId || !token) return undefined;
+    resumeSessionIdRef.current = resumeSessionId;
+  }, [resumeSessionId]);
+
+  useEffect(() => {
+    workspaceIdRef.current = workspaceId;
+  }, [workspaceId]);
+
+  useEffect(() => {
+    if (resumeSessionId !== currentSessionId) {
+      setCurrentSessionId(resumeSessionId);
+    }
+  }, [resumeSessionId, currentSessionId]);
+
+  useEffect(() => {
+    if (!workspaceId) {
+      setMessages([]);
+      setToolEvents([]);
+      setTotalCostUsd(0);
+      setIsProcessing(false);
+      setConnectionStatus('idle');
+      lastFetchedSessionIdRef.current = null;
+    }
+  }, [workspaceId]);
+
+  useEffect(() => {
+    if (!currentSessionId) {
+      setMessages([]);
+      setToolEvents([]);
+      setTotalCostUsd(0);
+      setIsProcessing(false);
+      lastFetchedSessionIdRef.current = null;
+    }
+  }, [currentSessionId]);
+
+  useEffect(() => {
+    if (!token || !currentSessionId) {
+      return undefined;
+    }
+
+    if (lastFetchedSessionIdRef.current === currentSessionId) {
+      return undefined;
+    }
+
+    lastFetchedSessionIdRef.current = currentSessionId;
 
     let cancelled = false;
-    setConnectionStatus('loading');
+    setConnectionStatus((status) => (status === 'connected' || status === 'streaming' ? status : 'loading'));
 
     api
-      .getSessionDetail(sessionId)
+      .getSessionDetail(currentSessionId)
       .then(({ data }) => {
         if (cancelled) return;
         setMessages(data.messages.map(convertMessage));
         setToolEvents(data.tool_events.map(convertToolEvent));
         setTotalCostUsd(data.total_cost_usd || 0);
-        setConnectionStatus('ready');
+        setConnectionStatus((status) => (status === 'streaming' ? status : 'ready'));
       })
       .catch(() => {
         if (cancelled) return;
         setConnectionStatus('error');
+        if (workspaceIdRef.current) {
+          clearPersistedSessionId(workspaceIdRef.current);
+        }
       });
 
     return () => {
       cancelled = true;
-      setMessages([]);
-      setToolEvents([]);
-      setTotalCostUsd(0);
-      setIsProcessing(false);
     };
-  }, [sessionId, token]);
+  }, [currentSessionId, token, clearPersistedSessionId]);
 
   useEffect(() => {
-    if (!sessionId || !token) return undefined;
+    if (!workspaceId || !token) {
+      return undefined;
+    }
 
-    const url = buildWebSocketUrl(sessionId, token);
+    const resumeIdForConnection = resumeSessionIdRef.current;
+    const url = buildWebSocketUrl(workspaceId, token, resumeIdForConnection || undefined);
     const ws = new WebSocket(url);
     wsRef.current = ws;
-    setConnectionStatus('connecting');
+    setConnectionStatus((status) => (status === 'ready' ? status : 'connecting'));
 
     ws.addEventListener('open', () => {
       setConnectionStatus('connected');
@@ -84,9 +158,21 @@ export const useWorkspaceSession = (sessionId) => {
       try {
         const data = JSON.parse(event.data);
         switch (data.type) {
-          case 'ready':
+          case 'ready': {
             setConnectionStatus('connected');
+            if (data.session_id) {
+              setCurrentSessionId((prev) => {
+                if (data.session_id !== prev) {
+                  const activeWorkspaceId = workspaceIdRef.current;
+                  if (activeWorkspaceId) {
+                    persistSessionId(activeWorkspaceId, data.session_id);
+                  }
+                }
+                return data.session_id;
+              });
+            }
             break;
+          }
           case 'text':
             setIsProcessing(true);
             setConnectionStatus('streaming');
@@ -163,6 +249,9 @@ export const useWorkspaceSession = (sessionId) => {
           case 'error':
             setIsProcessing(false);
             setConnectionStatus('error');
+            if (workspaceIdRef.current) {
+              clearPersistedSessionId(workspaceIdRef.current);
+            }
             setMessages((prev) => [
               ...prev,
               {
@@ -186,7 +275,7 @@ export const useWorkspaceSession = (sessionId) => {
       ws.close(1000, 'switching session');
       wsRef.current = null;
     };
-  }, [sessionId, token]);
+  }, [workspaceId, token, persistSessionId, clearPersistedSessionId]);
 
   const sendMessage = (content) => {
     const trimmed = content.trim();
@@ -211,6 +300,7 @@ export const useWorkspaceSession = (sessionId) => {
   };
 
   return {
+    sessionId: currentSessionId,
     messages,
     toolEvents,
     connectionStatus,

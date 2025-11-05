@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '../api/client.js';
@@ -21,6 +21,17 @@ const WorkspacePage = () => {
   const [selectedSessionId, setSelectedSessionId] = useState(null);
   const [selectedFilePath, setSelectedFilePath] = useState('');
   const [creatingSession, setCreatingSession] = useState(false);
+
+  const sessionLookup = useMemo(() => {
+    const map = new Map();
+    sessions.forEach((item) => {
+      map.set(item.id, item);
+    });
+    return map;
+  }, [sessions]);
+
+  const selectedSession = selectedSessionId ? sessionLookup.get(selectedSessionId) : null;
+  const activeWorkspaceId = selectedSession?.workspace_id ?? null;
 
   const {
     data: sessions = [],
@@ -73,12 +84,19 @@ const WorkspacePage = () => {
     isProcessing,
     totalCostUsd,
     sendMessage,
-  } = useWorkspaceSession(selectedSessionId);
+  } = useWorkspaceSession({ workspaceId: activeWorkspaceId, sessionId: selectedSessionId });
 
   const handleCreateSession = async () => {
+    const fallbackWorkspaceId = activeWorkspaceId || sessions.find((row) => row.workspace_id)?.workspace_id;
+    if (!fallbackWorkspaceId) {
+      return;
+    }
     setCreatingSession(true);
     try {
-      const { data } = await api.createSession({ title: `Workspace ${new Date().toLocaleTimeString()}` });
+      const { data } = await api.createSession({
+        workspace_id: fallbackWorkspaceId,
+        title: `Workspace ${new Date().toLocaleTimeString()}`,
+      });
       await queryClient.invalidateQueries({ queryKey: ['sessions'] });
       setSelectedSessionId(data.id);
     } finally {

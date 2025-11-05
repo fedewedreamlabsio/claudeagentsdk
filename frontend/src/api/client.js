@@ -25,11 +25,14 @@ client.interceptors.request.use((config) => {
   return config;
 });
 
-export const buildWebSocketUrl = (workspaceId, token) => {
+export const buildWebSocketUrl = (workspaceId, token, sessionId) => {
   const wsBase = import.meta.env.VITE_WS_URL || apiBase;
   const url = new URL(wsBase.replace(/^http/, 'ws'));
   url.pathname = `/ws/${workspaceId}`;
   url.searchParams.set('token', token);
+  if (sessionId) {
+    url.searchParams.set('session_id', sessionId);
+  }
   return url.toString();
 };
 
@@ -47,7 +50,7 @@ export const api = {
 
   // Workspace Files
   listWorkspaceFiles: (workspaceId) => client.get(`/api/workspaces/${workspaceId}/files`),
-  getFileContent: (workspaceId, fileId) => client.get(`/api/workspaces/${workspaceId}/files/${fileId}/content`),
+  getWorkspaceFileContent: (workspaceId, fileId) => client.get(`/api/workspaces/${workspaceId}/files/${fileId}/content`),
   uploadFile: (workspaceId, file) => {
     const formData = new FormData();
     formData.append('file', file);
@@ -58,7 +61,9 @@ export const api = {
   deleteFile: (workspaceId, fileId) => client.delete(`/api/workspaces/${workspaceId}/files/${fileId}`),
 
   // Sessions (kept for backward compatibility)
-  listSessions: () => client.get('/api/sessions'),
+  listSessions: (workspaceId) => client.get('/api/sessions', {
+    params: workspaceId ? { workspace_id: workspaceId } : undefined,
+  }),
   createSession: (payload) => client.post('/api/sessions', payload),
   getSessionDetail: (sessionId) => client.get(`/api/sessions/${sessionId}`),
 

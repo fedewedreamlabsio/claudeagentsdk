@@ -39,6 +39,7 @@ class Workspace(TimestampMixin, table=True):
 
     owner: Optional[User] = Relationship(back_populates="workspaces")
     files: List["WorkspaceFile"] = Relationship(back_populates="workspace", sa_relationship_kwargs={"cascade": "all, delete-orphan"})
+    sessions: List["WorkspaceSession"] = Relationship(back_populates="workspace")
 
 
 class WorkspaceFile(TimestampMixin, table=True):
@@ -67,12 +68,14 @@ class WorkspaceSession(TimestampMixin, table=True):
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     user_id: UUID = Field(foreign_key="users.id")
+    workspace_id: Optional[UUID] = Field(default=None, foreign_key="workspaces.id", index=True)
     title: str = Field(default="Untitled Session", max_length=200)
     status: SessionStatus = Field(default=SessionStatus.ACTIVE)
     last_tool_name: Optional[str] = Field(default=None, max_length=100)
     total_cost_usd: float = Field(default=0.0)
 
     user: Optional[User] = Relationship(back_populates="sessions")
+    workspace: Optional[Workspace] = Relationship(back_populates="sessions")
     messages: List["Message"] = Relationship(back_populates="session")
     tool_events: List["ToolEvent"] = Relationship(back_populates="session")
 

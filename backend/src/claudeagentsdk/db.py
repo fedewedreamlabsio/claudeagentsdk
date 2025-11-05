@@ -1,7 +1,7 @@
 from contextlib import contextmanager
 from typing import Generator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import sessionmaker
 from sqlmodel import SQLModel
 
@@ -22,6 +22,26 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 def init_db() -> None:
     SQLModel.metadata.create_all(engine)
+    _ensure_workspace_session_workspace_column()
+
+
+def _ensure_workspace_session_workspace_column() -> None:
+    inspector = inspect(engine)
+
+    try:
+        columns = {column["name"] for column in inspector.get_columns("workspace_sessions")}
+    except Exception:  # pragma: no cover - inspector may fail for missing table
+        return
+
+    if "workspace_id" in columns:
+        return
+
+    column_type = "TEXT"
+    if engine.dialect.name in {"postgresql", "postgres"}:
+        column_type = "UUID"
+
+    with engine.begin() as connection:
+        connection.execute(text(f"ALTER TABLE workspace_sessions ADD COLUMN workspace_id {column_type}"))
 
 
 def get_session() -> Generator:

@@ -39,7 +39,7 @@ const WorkspacePageNew = () => {
     isProcessing,
     totalCostUsd,
     sendMessage,
-  } = useWorkspaceSession(selectedWorkspaceId);
+  } = useWorkspaceSession({ workspaceId: selectedWorkspaceId });
 
   const handleSelectWorkspace = (workspaceId) => {
     setSelectedWorkspaceId(workspaceId);
@@ -98,7 +98,7 @@ const WorkspacePageNew = () => {
             </div>
           ) : (
             <>
-              <div className="rounded-lg border border-slate-800 bg-slate-900/40 px-4 py-3 flex items-center justify-between">
+              <div className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900/40 px-4 py-3">
                 <div>
                   <h2 className="text-lg font-semibold text-slate-200">{workspace?.name}</h2>
                   {workspace?.description && (

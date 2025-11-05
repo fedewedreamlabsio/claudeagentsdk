@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List
+from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_session
 from ..dependencies import get_current_user
-from ..models import Message, ToolEvent, User, WorkspaceSession
+from ..models import Message, ToolEvent, User, Workspace, WorkspaceSession
 from ..schemas import (
     MessageRead,
     SessionCreate,
@@ -26,8 +26,13 @@ def create_session(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
+    workspace = session.get(Workspace, payload.workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
     workspace_session = WorkspaceSession(
         user_id=current_user.id,
+        workspace_id=payload.workspace_id,
         title=payload.title or "New Workspace",
     )
     session.add(workspace_session)
@@ -41,10 +46,18 @@ def list_sessions(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
     limit: int = Query(20, ge=1, le=100),
+    workspace_id: Optional[UUID] = Query(default=None),
 ):
-    rows = (
+    query = (
         session.query(WorkspaceSession)
         .filter(WorkspaceSession.user_id == current_user.id)
+    )
+
+    if workspace_id:
+        query = query.filter(WorkspaceSession.workspace_id == workspace_id)
+
+    rows = (
+        query
         .order_by(WorkspaceSession.updated_at.desc())
         .limit(limit)
         .all()
@@ -63,6 +76,11 @@ def get_session_detail(
     workspace_session = session.get(WorkspaceSession, session_id)
     if not workspace_session or workspace_session.user_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+
+    if workspace_session.workspace_id:
+        workspace = session.get(Workspace, workspace_session.workspace_id)
+        if not workspace or workspace.owner_id != current_user.id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session workspace mismatch")
 
     messages = (
         session.query(Message)
@@ -114,4 +132,5 @@ def _to_session_read(row: WorkspaceSession) -> SessionRead:
         created_at=row.created_at,
         updated_at=row.updated_at,
         total_cost_usd=row.total_cost_usd,
+        workspace_id=row.workspace_id,
     )

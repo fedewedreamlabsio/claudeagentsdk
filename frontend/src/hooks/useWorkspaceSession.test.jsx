@@ -1,4 +1,4 @@
-import { act, render } from '@testing-library/react';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const apiMocks = vi.hoisted(() => ({
@@ -10,7 +10,10 @@ const apiMocks = vi.hoisted(() => ({
       total_cost_usd: 0,
     },
   }),
-  buildWebSocketUrl: vi.fn((sessionId, token) => `ws://localhost/ws/${sessionId}?token=${token}`),
+  buildWebSocketUrl: vi.fn((workspaceId, token, sessionId) => {
+    const base = `ws://localhost/ws/${workspaceId}?token=${token}`;
+    return sessionId ? `${base}&session_id=${sessionId}` : base;
+  }),
 }));
 
 vi.mock('../api/client.js', () => ({
@@ -22,6 +25,7 @@ vi.mock('../api/client.js', () => ({
 
 import { useWorkspaceSession } from './useWorkspaceSession.js';
 import useAuthStore from '../store/useAuthStore.js';
+import useWorkspaceSessionStore from '../store/useWorkspaceSessionStore.js';
 
 class MockWebSocket {
   static instances = [];
@@ -65,24 +69,31 @@ describe('useWorkspaceSession', () => {
     global.WebSocket = MockWebSocket;
     useAuthStore.setState({ token: 'test-token', user: null, hydrated: true });
     apiMocks.getSessionDetail.mockClear();
+    act(() => {
+      useWorkspaceSessionStore.getState().reset();
+    });
   });
 
   afterEach(() => {
+    cleanup();
     global.WebSocket = originalWebSocket;
     useAuthStore.getState().logout();
+    act(() => {
+      useWorkspaceSessionStore.getState().reset();
+    });
   });
 
   it('establishes websocket and sends messages', async () => {
     let latest;
 
-    const Probe = ({ sessionId }) => {
-      const value = useWorkspaceSession(sessionId);
+    const Probe = ({ workspaceId, sessionId }) => {
+      const value = useWorkspaceSession({ workspaceId, sessionId });
       latest = value;
       return null;
     };
 
     await act(async () => {
-      render(<Probe sessionId="session-1" />);
+      render(<Probe workspaceId="workspace-1" sessionId="session-1" />);
     });
 
     await act(async () => {
@@ -94,14 +105,19 @@ describe('useWorkspaceSession', () => {
 
     const socket = MockWebSocket.instances[0];
     expect(socket).toBeDefined();
-    expect(socket.url).toContain('session-1');
+    expect(socket.url).toContain('/ws/workspace-1');
+    expect(socket.url).toContain('session_id=session-1');
 
     act(() => {
       socket.simulateOpen();
     });
 
     await act(async () => {
-      socket.simulateMessage({ type: 'ready', session_id: 'session-1' });
+      socket.simulateMessage({ type: 'ready', session_id: 'session-2' });
+    });
+
+    await waitFor(() => {
+      expect(apiMocks.getSessionDetail).toHaveBeenNthCalledWith(2, 'session-2');
     });
 
     act(() => {
@@ -110,6 +126,8 @@ describe('useWorkspaceSession', () => {
     });
 
     expect(apiMocks.getSessionDetail).toHaveBeenCalledWith('session-1');
+    expect(apiMocks.getSessionDetail).toHaveBeenCalledWith('session-2');
     expect(socket.sent.pop()).toContain('Hello world');
+    expect(useWorkspaceSessionStore.getState().getSessionId('workspace-1')).toBe('session-2');
   });
 });

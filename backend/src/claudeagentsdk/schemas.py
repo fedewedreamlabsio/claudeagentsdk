@@ -24,6 +24,7 @@ class TokenResponse(BaseModel):
 
 
 class SessionCreate(BaseModel):
+    workspace_id: UUID
     title: Optional[str] = None
 
 
@@ -34,6 +35,7 @@ class SessionRead(BaseModel):
     created_at: datetime
     updated_at: datetime
     total_cost_usd: float
+    workspace_id: Optional[UUID]
 
 
 class MessageRead(BaseModel):

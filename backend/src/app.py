@@ -33,7 +33,7 @@ from sqlalchemy.orm import Session
 
 from claudeagentsdk.config import get_settings, runtime_warnings
 from claudeagentsdk.db import get_session, init_db
-from claudeagentsdk.models import Message, MessageRole, ToolEvent, User, Workspace, WorkspaceSession
+from claudeagentsdk.models import Message, MessageRole, SessionStatus, ToolEvent, User, Workspace, WorkspaceSession
 from claudeagentsdk.routers import auth as auth_router
 from claudeagentsdk.routers import files as files_router
 from claudeagentsdk.routers import sessions as sessions_router
@@ -135,16 +135,41 @@ async def websocket_endpoint(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    await websocket.accept()
+    requested_session_id = websocket.query_params.get("session_id")
+    workspace_session: WorkspaceSession | None = None
 
-    # Create a new WorkspaceSession for this chat session
-    workspace_session = WorkspaceSession(
-        user_id=user.id,
-        title=f"Session in {workspace.name}",
-    )
-    session.add(workspace_session)
-    session.commit()
-    session.refresh(workspace_session)
+    if requested_session_id:
+        try:
+            requested_uuid = UUID(str(requested_session_id))
+        except (ValueError, TypeError):
+            requested_uuid = None
+
+        if requested_uuid:
+            candidate = session.get(WorkspaceSession, requested_uuid)
+            if candidate and candidate.user_id == user.id:
+                if candidate.workspace_id and candidate.workspace_id != workspace.id:
+                    logger.warning("Session %s requested for mismatched workspace %s", candidate.id, workspace.id)
+                else:
+                    if candidate.workspace_id is None:
+                        candidate.workspace_id = workspace.id
+                    candidate.status = SessionStatus.ACTIVE
+                    candidate.updated_at = datetime.now(timezone.utc)
+                    session.add(candidate)
+                    session.commit()
+                    session.refresh(candidate)
+                    workspace_session = candidate
+
+    if workspace_session is None:
+        workspace_session = WorkspaceSession(
+            user_id=user.id,
+            workspace_id=workspace.id,
+            title=f"Session in {workspace.name}",
+        )
+        session.add(workspace_session)
+        session.commit()
+        session.refresh(workspace_session)
+
+    await websocket.accept()
 
     # Create Claude SDK client - working in workspace directory
     options = ClaudeAgentOptions(
@@ -174,11 +199,30 @@ Be concise and helpful in your responses."""
         return
 
     async with active_sessions_lock:
+        previous_runtime = active_sessions.pop(workspace_session.id, None)
         active_sessions[workspace_session.id] = ActiveClaudeSession(client=client, user_id=user.id)
+
+    if previous_runtime:
+        try:
+            _finalize_tool_events(session, workspace_session, final_status="cancelled", runtime=previous_runtime)
+        except Exception:  # pragma: no cover - best effort cleanup
+            logger.exception("Failed to finalize tool events for previous runtime %s", workspace_session.id)
+
+        try:
+            await previous_runtime.client.disconnect()
+        except Exception:  # pragma: no cover - best effort cleanup
+            logger.warning("Failed to disconnect previous runtime for session %s", workspace_session.id)
+
+    workspace_session.status = SessionStatus.ACTIVE
+    workspace_session.updated_at = datetime.now(timezone.utc)
+    session.add(workspace_session)
+    session.commit()
+    session.refresh(workspace_session)
 
     await websocket.send_json({
         "type": "ready",
         "session_id": str(workspace_session.id),
+        "workspace_session_id": str(workspace_session.id),
         "workspace_id": str(workspace_id),
         "workspace_name": workspace.name
     })
@@ -309,20 +353,26 @@ def _store_tool_event(session: Session, workspace_session: WorkspaceSession, blo
     return event
 
 
-def _finalize_tool_events(session: Session, workspace_session: WorkspaceSession, *, final_status: str = "completed") -> None:
-    runtime = active_sessions.get(workspace_session.id)
-    if not runtime:
+def _finalize_tool_events(
+    session: Session,
+    workspace_session: WorkspaceSession,
+    *,
+    final_status: str = "completed",
+    runtime: Optional[ActiveClaudeSession] = None,
+) -> None:
+    session_runtime = runtime or active_sessions.get(workspace_session.id)
+    if not session_runtime:
         return
 
-    if not runtime.pending_tool_event_ids:
+    if not session_runtime.pending_tool_event_ids:
         return
 
-    for event_id in runtime.pending_tool_event_ids:
+    for event_id in session_runtime.pending_tool_event_ids:
         event = session.get(ToolEvent, event_id)
         if event:
             event.status = final_status
             session.add(event)
-    runtime.pending_tool_event_ids.clear()
+    session_runtime.pending_tool_event_ids.clear()
     session.commit()
 
 
