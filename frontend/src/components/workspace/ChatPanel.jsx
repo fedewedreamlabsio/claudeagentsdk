@@ -1,5 +1,31 @@
 import { useEffect, useRef } from 'react';
 import clsx from 'clsx';
+import ReactMarkdown from 'react-markdown';
+import { Highlight, themes } from 'prism-react-renderer';
+
+const CodeBlock = ({ children, className }) => {
+  const language = className?.replace('language-', '') || 'text';
+  const code = String(children).replace(/\n$/, '');
+
+  return (
+    <Highlight theme={themes.vsDark} code={code} language={language}>
+      {({ className, style, tokens, getLineProps, getTokenProps }) => (
+        <pre
+          className={clsx(className, 'my-3 overflow-x-auto rounded-lg p-4 text-xs')}
+          style={style}
+        >
+          {tokens.map((line, i) => (
+            <div key={i} {...getLineProps({ line })}>
+              {line.map((token, key) => (
+                <span key={key} {...getTokenProps({ token })} />
+              ))}
+            </div>
+          ))}
+        </pre>
+      )}
+    </Highlight>
+  );
+};
 
 const MessageBubble = ({ message }) => {
   const isUser = message.role === 'user';
@@ -13,6 +39,51 @@ const MessageBubble = ({ message }) => {
     'mx-auto bg-amber-500/10 text-amber-200 border border-amber-500/30 text-xs': isSystem,
   });
 
+  const renderContent = () => {
+    if (isAssistant) {
+      return (
+        <div className="prose prose-invert prose-sm max-w-none">
+          <ReactMarkdown
+            components={{
+              code: ({ inline, className, children, ...props }) => {
+                if (inline) {
+                  return (
+                    <code className="rounded bg-slate-950/60 px-1.5 py-0.5 text-xs font-mono text-sky-300" {...props}>
+                      {children}
+                    </code>
+                  );
+                }
+                return <CodeBlock className={className}>{children}</CodeBlock>;
+              },
+              p: ({ children }) => <p className="mb-3 last:mb-0">{children}</p>,
+              ul: ({ children }) => <ul className="mb-3 ml-4 list-disc space-y-1">{children}</ul>,
+              ol: ({ children }) => <ol className="mb-3 ml-4 list-decimal space-y-1">{children}</ol>,
+              li: ({ children }) => <li className="text-slate-200">{children}</li>,
+              h1: ({ children }) => <h1 className="mb-2 text-xl font-bold text-slate-100">{children}</h1>,
+              h2: ({ children }) => <h2 className="mb-2 text-lg font-bold text-slate-100">{children}</h2>,
+              h3: ({ children }) => <h3 className="mb-2 text-base font-bold text-slate-100">{children}</h3>,
+              a: ({ children, href }) => (
+                <a href={href} className="text-sky-400 hover:text-sky-300 underline" target="_blank" rel="noopener noreferrer">
+                  {children}
+                </a>
+              ),
+              blockquote: ({ children }) => (
+                <blockquote className="border-l-4 border-slate-600 pl-4 italic text-slate-400">
+                  {children}
+                </blockquote>
+              ),
+            }}
+          >
+            {message.content}
+          </ReactMarkdown>
+        </div>
+      );
+    }
+
+    // User and system messages: plain text
+    return <pre className="whitespace-pre-wrap font-sans text-sm">{message.content}</pre>;
+  };
+
   return (
     <div className={clsx('flex w-full items-start', {
       'justify-end': isUser,
@@ -21,7 +92,7 @@ const MessageBubble = ({ message }) => {
     })}
     >
       <div className={bubbleClasses}>
-        <pre className="whitespace-pre-wrap font-sans text-sm">{message.content}</pre>
+        {renderContent()}
         {message.streaming && <div className="mt-2 text-xs uppercase tracking-[0.3em] text-sky-300">Streaming…</div>}
       </div>
     </div>
