@@ -115,7 +115,7 @@ const WorkspacePageNew = () => {
                   View Files
                 </button>
               </div>
-              <ChatPanel messages={messages} />
+              <ChatPanel messages={messages} isProcessing={isProcessing} />
               <Composer
                 onSend={handleSendMessage}
                 disabled={isProcessing || connectionStatus === 'connecting' || connectionStatus === 'loading'}

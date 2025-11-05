@@ -99,14 +99,20 @@ const MessageBubble = ({ message }) => {
   );
 };
 
-const ChatPanel = ({ messages }) => {
+const ChatPanel = ({ messages, isProcessing }) => {
   const containerRef = useRef(null);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
     container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, isProcessing]);
+
+  // Check if there's already a streaming message
+  const hasStreamingMessage = messages.some(m => m.streaming);
+
+  // Show working placeholder if processing but no streaming message yet
+  const showWorkingPlaceholder = isProcessing && !hasStreamingMessage;
 
   return (
     <div className="flex h-full flex-col rounded-2xl border border-slate-800 bg-slate-900/60">
@@ -122,7 +128,19 @@ const ChatPanel = ({ messages }) => {
             Start a new turn to see Claude craft plans, run tools, and stream responses in real time.
           </div>
         ) : (
-          messages.map((message) => <MessageBubble key={message.id} message={message} />)
+          <>
+            {messages.map((message) => <MessageBubble key={message.id} message={message} />)}
+            {showWorkingPlaceholder && (
+              <div className="flex w-full items-start justify-start">
+                <div className="mr-auto max-w-[75%] rounded-2xl border border-sky-400/40 bg-sky-500/10 px-4 py-3 text-sm leading-relaxed text-sky-100 shadow-md transition animate-pulse">
+                  <div className="flex items-center gap-2">
+                    <div className="h-2 w-2 rounded-full bg-sky-400 animate-pulse" />
+                    <span className="text-sm">Claude is working...</span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>
