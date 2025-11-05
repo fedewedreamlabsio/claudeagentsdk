@@ -33,7 +33,7 @@ export default function FilesPage() {
     setError(null);
 
     try {
-      const response = await api.getFileContent(workspaceId, file.id);
+      const response = await api.getWorkspaceFileContent(workspaceId, file.id);
       setFileContent(response.data);
     } catch (err) {
       console.error('Failed to load file content:', err);

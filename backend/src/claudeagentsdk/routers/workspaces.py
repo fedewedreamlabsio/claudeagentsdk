@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 from typing import List
 from uuid import UUID
@@ -16,6 +17,8 @@ from ..schemas import WorkspaceCreate, WorkspaceRead, WorkspaceFileRead
 
 
 router = APIRouter(prefix="/api/workspaces", tags=["workspaces"])
+
+logger = logging.getLogger(__name__)
 
 
 def sanitize_filename(filename: str) -> str:
@@ -164,17 +167,52 @@ def list_workspace_files(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """List files in workspace"""
+    """List files in workspace - scans directory and syncs with database"""
     workspace = session.get(Workspace, workspace_id)
     if not workspace or workspace.owner_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
 
-    files = (
-        session.query(WorkspaceFile)
+    workspace_dir = Path(workspace.directory_path)
+
+    # Get existing database records
+    existing_files = {
+        f.filename: f
+        for f in session.query(WorkspaceFile)
         .filter(WorkspaceFile.workspace_id == workspace_id)
-        .order_by(WorkspaceFile.created_at.desc())
         .all()
-    )
+    }
+
+    # Scan workspace directory and sync with database
+    if workspace_dir.exists():
+        for file_path in workspace_dir.iterdir():
+            if file_path.is_file():
+                filename = file_path.name
+
+                # Skip if already tracked in database
+                if filename in existing_files:
+                    continue
+
+                # Create database record for agent-created or orphaned files
+                try:
+                    file_size = file_path.stat().st_size
+                    workspace_file = WorkspaceFile(
+                        workspace_id=workspace_id,
+                        filename=filename,
+                        original_filename=filename,
+                        file_size=file_size,
+                        mime_type="text/plain",  # Default, could improve with mimetypes
+                        uploaded_by=current_user.id,
+                    )
+                    session.add(workspace_file)
+                    existing_files[filename] = workspace_file
+                except Exception as e:
+                    # Log but don't fail the whole listing
+                    logger.warning(f"Failed to track file {filename}: {e}")
+
+    session.commit()
+
+    # Return all files sorted by creation time
+    files = sorted(existing_files.values(), key=lambda f: f.created_at, reverse=True)
 
     return [
         WorkspaceFileRead(
