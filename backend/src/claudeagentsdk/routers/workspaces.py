@@ -182,11 +182,17 @@ def list_workspace_files(
         .all()
     }
 
-    # Scan workspace directory and sync with database
+    # Scan workspace directory recursively and sync with database
     if workspace_dir.exists():
-        for file_path in workspace_dir.iterdir():
+        for file_path in workspace_dir.rglob('*'):
             if file_path.is_file():
-                filename = file_path.name
+                # Get relative path from workspace root (e.g., "src/utils/helper.py")
+                try:
+                    relative_path = file_path.relative_to(workspace_dir)
+                    filename = str(relative_path).replace('\\', '/')  # Normalize to forward slashes
+                except ValueError:
+                    # Skip files outside workspace dir
+                    continue
 
                 # Skip if already tracked in database
                 if filename in existing_files:
@@ -245,6 +251,15 @@ def get_file_content(
 
     # Read file content
     file_path = Path(workspace.directory_path) / workspace_file.filename
+
+    # Security: Ensure file is within workspace directory (prevent path traversal)
+    try:
+        file_path = file_path.resolve()
+        workspace_root = Path(workspace.directory_path).resolve()
+        file_path.relative_to(workspace_root)  # Raises ValueError if not within workspace
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
     if not file_path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found on disk")
 
@@ -278,6 +293,15 @@ def delete_file(
 
     # Delete physical file
     file_path = Path(workspace.directory_path) / workspace_file.filename
+
+    # Security: Ensure file is within workspace directory (prevent path traversal)
+    try:
+        file_path = file_path.resolve()
+        workspace_root = Path(workspace.directory_path).resolve()
+        file_path.relative_to(workspace_root)  # Raises ValueError if not within workspace
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
     if file_path.exists():
         file_path.unlink()
 
