@@ -136,6 +136,7 @@ async def websocket_endpoint(
         return
 
     requested_session_id = websocket.query_params.get("session_id")
+    requested_uuid: Optional[UUID] = None
     workspace_session: WorkspaceSession | None = None
 
     if requested_session_id:
@@ -171,6 +172,9 @@ async def websocket_endpoint(
 
     await websocket.accept()
 
+    is_resuming_session = requested_uuid is not None and workspace_session.id == requested_uuid
+    resume_session_id = str(workspace_session.id) if is_resuming_session else None
+
     # Create Claude SDK client - working in workspace directory
     options = ClaudeAgentOptions(
         cli_path=settings.claude_cli_path,
@@ -184,7 +188,9 @@ Working directory: {workspace.directory_path}
 
 You can read, write, and edit files, run bash commands, search the web, and more.
 All files you create will be in this workspace directory.
-Be concise and helpful in your responses."""
+Be concise and helpful in your responses.""",
+        continue_conversation=is_resuming_session,
+        resume=resume_session_id,
     )
 
     client = ClaudeSDKClient(options)
@@ -236,7 +242,8 @@ Be concise and helpful in your responses."""
 
             _store_message(session, workspace_session, MessageRole.USER, message_text)
 
-            await client.query(message_text)
+            session_identifier = str(workspace_session.id)
+            await client.query(message_text, session_id=session_identifier)
 
             assistant_chunks: List[str] = []
             async for msg in client.receive_response():
