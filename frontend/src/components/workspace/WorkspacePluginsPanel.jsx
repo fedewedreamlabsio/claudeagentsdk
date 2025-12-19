@@ -1,9 +1,10 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '../../api/client.js';
 
 const WorkspacePluginsPanel = ({ workspaceId }) => {
+  const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef(null);
   const queryClient = useQueryClient();
 
@@ -34,10 +35,39 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
   });
 
   const handleFileSelect = (event) => {
-    const [file] = event.target.files || [];
-    if (!file) return;
-    uploadMutation.mutate(file);
+    const files = Array.from(event.target.files || []);
+    files
+      .filter((file) => file.name.toLowerCase().endsWith('.zip'))
+      .forEach((file) => uploadMutation.mutate(file));
     event.target.value = '';
+  };
+
+  const handleDragEnter = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDragging(false);
+  };
+
+  const handleDragOver = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  const handleDrop = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDragging(false);
+
+    const droppedFiles = Array.from(event.dataTransfer.files || []);
+    droppedFiles
+      .filter((file) => file.name.toLowerCase().endsWith('.zip'))
+      .forEach((file) => uploadMutation.mutate(file));
   };
 
   if (!workspaceId) {
@@ -53,7 +83,17 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
         </p>
       </div>
       <div className="space-y-4 px-5 py-4">
-        <div>
+        <div
+          className={`rounded-lg border-2 border-dashed p-4 text-center transition-colors ${
+            isDragging
+              ? 'border-sky-500 bg-sky-500/10'
+              : 'border-slate-700 bg-slate-900/40 hover:border-slate-600'
+          }`}
+          onDragEnter={handleDragEnter}
+          onDragLeave={handleDragLeave}
+          onDragOver={handleDragOver}
+          onDrop={handleDrop}
+        >
           <input
             ref={fileInputRef}
             type="file"
@@ -61,21 +101,40 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
             className="hidden"
             onChange={handleFileSelect}
           />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={uploadMutation.isPending}
-            className="inline-flex items-center gap-2 rounded-md bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
-          >
-            <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1M16 12l-4-4m0 0l-4 4m4-4v12" />
+          <div className="flex flex-col items-center gap-2">
+            <svg
+              className="h-8 w-8 text-slate-600"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"
+              />
             </svg>
-            {uploadMutation.isPending ? 'Uploading…' : 'Upload plugin (.zip)'}
-          </button>
-          <p className="mt-2 text-xs text-slate-500">
-            Zip the plugin folder (the directory that contains <code className="rounded bg-slate-950/60 px-1">.claude-plugin/plugin.json</code>)
-            and upload it here. New plugins are picked up the next time you connect chat.
-          </p>
+            <p className="text-xs font-medium text-slate-300">
+              Drag &amp; drop plugin ZIPs here or{' '}
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploadMutation.isPending}
+                className="text-sky-400 hover:text-sky-300 disabled:opacity-50"
+              >
+                browse
+              </button>
+            </p>
+            {uploadMutation.isPending && (
+              <p className="text-[11px] text-sky-400">Uploading…</p>
+            )}
+            <p className="mt-1 text-[11px] text-slate-500">
+              Zip the plugin folder (the directory that contains{' '}
+              <code className="rounded bg-slate-950/60 px-1">.claude-plugin/plugin.json</code>) and upload
+              it here. New plugins are picked up the next time you connect chat.
+            </p>
+          </div>
         </div>
 
         <div className="rounded-lg border border-slate-800 bg-slate-950/40">

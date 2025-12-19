@@ -27,6 +27,16 @@ const WorkspaceSelector = ({ selectedWorkspaceId, onSelect }) => {
     },
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: (workspaceId) => api.deleteWorkspace(workspaceId),
+    onSuccess: (_, workspaceId) => {
+      queryClient.invalidateQueries({ queryKey: ['workspaces'] });
+      if (selectedWorkspaceId === workspaceId) {
+        onSelect(null);
+      }
+    },
+  });
+
   const handleCreate = (e) => {
     e.preventDefault();
     if (newWorkspaceName.trim()) {
@@ -60,23 +70,54 @@ const WorkspaceSelector = ({ selectedWorkspaceId, onSelect }) => {
       ) : (
         <div className="flex flex-col gap-1">
           {workspaces.map((workspace) => (
-            <button
+            <div
               key={workspace.id}
-              onClick={() => onSelect(workspace.id)}
-              className={`rounded-lg px-3 py-2.5 text-left transition-colors ${
+              className={`flex items-center justify-between rounded-lg px-2 py-1.5 text-left transition-colors ${
                 selectedWorkspaceId === workspace.id
                   ? 'bg-sky-600/20 text-sky-400'
                   : 'text-slate-300 hover:bg-slate-800/50'
               }`}
             >
-              <div className="font-medium">{workspace.name}</div>
-              {workspace.description && (
-                <div className="mt-0.5 text-xs text-slate-500">{workspace.description}</div>
-              )}
-              <div className="mt-1 text-xs text-slate-600">
-                {workspace.file_count} file{workspace.file_count !== 1 ? 's' : ''}
-              </div>
-            </button>
+              <button
+                type="button"
+                onClick={() => onSelect(workspace.id)}
+                className="flex-1 text-left px-1 py-1"
+              >
+                <div className="font-medium truncate">{workspace.name}</div>
+                {workspace.description && (
+                  <div className="mt-0.5 text-xs text-slate-500 truncate">{workspace.description}</div>
+                )}
+                <div className="mt-1 text-xs text-slate-600">
+                  {workspace.file_count} file{workspace.file_count !== 1 ? 's' : ''}
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  if (!deleteMutation.isPending) {
+                    deleteMutation.mutate(workspace.id);
+                  }
+                }}
+                className="ml-1 rounded p-1 text-slate-500 hover:bg-red-500/10 hover:text-red-300 disabled:opacity-50"
+                title="Delete workspace"
+                disabled={deleteMutation.isPending}
+              >
+                <svg
+                  className="h-3.5 w-3.5"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                  />
+                </svg>
+              </button>
+            </div>
           ))}
         </div>
       )}

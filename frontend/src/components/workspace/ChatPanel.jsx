@@ -115,7 +115,7 @@ const ChatPanel = ({ messages, isProcessing }) => {
   const showWorkingPlaceholder = isProcessing && !hasStreamingMessage;
 
   return (
-    <div className="flex h-full flex-col rounded-2xl border border-slate-800 bg-slate-900/60">
+    <div className="flex flex-1 flex-col rounded-2xl border border-slate-800 bg-slate-900/60">
       <div className="flex items-center justify-between border-b border-slate-800 px-6 py-3">
         <div>
           <h2 className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-400">Conversation</h2>

@@ -65,6 +65,30 @@ export default function FilesPage() {
     return parts.length > 1 ? parts[parts.length - 1].toLowerCase() : '';
   };
 
+  const MarkdownCodeBlock = ({ children, className }) => {
+    const language = className?.replace('language-', '') || 'text';
+    const code = String(children).replace(/\n$/, '');
+
+    return (
+      <Highlight theme={themes.vsDark} code={code} language={language}>
+        {({ className: highlightClassName, style, tokens, getLineProps, getTokenProps }) => (
+          <pre
+            className={`${highlightClassName} my-3 overflow-x-auto rounded-lg bg-slate-950/80 p-4 text-xs`}
+            style={style}
+          >
+            {tokens.map((line, i) => (
+              <div key={i} {...getLineProps({ line })}>
+                {line.map((token, key) => (
+                  <span key={key} {...getTokenProps({ token })} />
+                ))}
+              </div>
+            ))}
+          </pre>
+        )}
+      </Highlight>
+    );
+  };
+
   const renderFileContent = () => {
     if (!selectedFile) {
       return (
@@ -95,8 +119,28 @@ export default function FilesPage() {
     // Render markdown files
     if (ext === 'md') {
       return (
-        <div className="prose prose-invert max-w-none p-6">
-          <ReactMarkdown>{fileContent}</ReactMarkdown>
+        <div className="h-full overflow-auto bg-slate-900">
+          <div className="prose prose-invert prose-sm max-w-none p-6">
+            <ReactMarkdown
+              components={{
+                code: ({ inline, className, children, ...props }) => {
+                  if (inline) {
+                    return (
+                      <code
+                        className="rounded bg-slate-950/60 px-1.5 py-0.5 text-[0.7rem] font-mono text-sky-300"
+                        {...props}
+                      >
+                        {children}
+                      </code>
+                    );
+                  }
+                  return <MarkdownCodeBlock className={className}>{children}</MarkdownCodeBlock>;
+                },
+              }}
+            >
+              {fileContent}
+            </ReactMarkdown>
+          </div>
         </div>
       );
     }
