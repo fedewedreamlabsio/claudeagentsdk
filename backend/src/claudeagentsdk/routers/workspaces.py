@@ -1,4 +1,5 @@
 import io
+import json
 import logging
 import re
 import shutil
@@ -50,6 +51,77 @@ def _ensure_within_workspace(workspace: Workspace, path: Path) -> Path:
     except ValueError:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid path")
     return resolved
+
+
+def _import_skill_archive(extract_root: Path, plugins_root: Path, workspace: Workspace) -> tuple[str, Path]:
+    """Convert a skill-only export archive into a minimal plugin.
+
+    This handles the case where the archive does not contain a
+    ``.claude-plugin/plugin.json`` manifest but instead consists of a
+    single folder with a ``SKILL.md`` (and potentially other assets)
+    inside. We wrap that folder as a plugin:
+
+    plugins_root/
+      <skill-folder>/
+        .claude-plugin/plugin.json
+        skills/<skill-folder>/SKILL.md
+    """
+
+    # Expect exactly one top-level directory in the archive
+    children = [child for child in extract_root.iterdir() if child.is_dir()]
+    if len(children) != 1:
+      raise HTTPException(
+          status_code=status.HTTP_400_BAD_REQUEST,
+          detail="No plugin manifest found in archive",
+      )
+
+    skill_root = children[0]
+
+    # Ensure there is a SKILL.md (or skills.md) somewhere under the
+    # exported folder so we don't accidentally treat arbitrary zips as
+    # plugins.
+    has_skill_file = False
+    for path in skill_root.rglob("*"):
+        if path.is_file() and path.name.lower() in {"skill.md", "skills.md"}:
+            has_skill_file = True
+            break
+
+    if not has_skill_file:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No skill definition found in archive",
+        )
+
+    plugin_name = skill_root.name
+    dest = plugins_root / plugin_name
+    dest = _ensure_within_workspace(workspace, dest)
+
+    if dest.exists():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Plugin already installed")
+
+    skill_name = skill_root.name
+    skill_dest = dest / "skills" / skill_name
+    skill_dest.parent.mkdir(parents=True, exist_ok=True)
+
+    # Move everything from the exported skill folder into the
+    # skills/<skill_name>/ directory.
+    for item in skill_root.iterdir():
+        shutil.move(str(item), str(skill_dest / item.name))
+
+    # Create a minimal plugin manifest so the Agent SDK treats this as
+    # a proper plugin.
+    manifest_dir = dest / ".claude-plugin"
+    manifest_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = manifest_dir / "plugin.json"
+    if not manifest_path.exists():
+        manifest_data = {
+            "name": plugin_name,
+            "version": "0.1.0",
+            "description": f"Imported skill '{skill_name}' from Claude export",
+        }
+        manifest_path.write_text(json.dumps(manifest_data, indent=2), encoding="utf-8")
+
+    return plugin_name, dest
 
 
 @router.post("/", response_model=WorkspaceRead, status_code=status.HTTP_201_CREATED)
@@ -359,22 +431,29 @@ async def upload_plugin(
                         seen.add(key)
                         unique_candidates.append(c)
 
-                if not unique_candidates:
-                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No plugin manifest found in archive")
-                if len(unique_candidates) > 1:
-                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Archive contains multiple plugins; upload one at a time")
+                if unique_candidates:
+                    if len(unique_candidates) > 1:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Archive contains multiple plugins; upload one at a time",
+                        )
 
-                plugin_root = unique_candidates[0]
-                manifest = load_plugin_manifest(plugin_root)
-                plugin_name = (manifest or {}).get("name") or plugin_root.name
+                    plugin_root = unique_candidates[0]
+                    manifest = load_plugin_manifest(plugin_root)
+                    plugin_name = (manifest or {}).get("name") or plugin_root.name
 
-                dest = plugins_root / plugin_name
-                dest = _ensure_within_workspace(workspace, dest)
+                    dest = plugins_root / plugin_name
+                    dest = _ensure_within_workspace(workspace, dest)
 
-                if dest.exists():
-                    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Plugin already installed")
+                    if dest.exists():
+                        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Plugin already installed")
 
-                shutil.move(str(plugin_root), str(dest))
+                    shutil.move(str(plugin_root), str(dest))
+                else:
+                    # No plugin manifest present; try treating this as a
+                    # skill-only export from Claude and wrap it into a
+                    # minimal plugin.
+                    plugin_name, dest = _import_skill_archive(extract_root, plugins_root, workspace)
 
     except HTTPException:
         raise
