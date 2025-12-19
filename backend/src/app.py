@@ -39,6 +39,7 @@ from claudeagentsdk.routers import files as files_router
 from claudeagentsdk.routers import sessions as sessions_router
 from claudeagentsdk.routers import workspaces as workspaces_router
 from claudeagentsdk.security import decode_access_token
+from claudeagentsdk.plugins import discover_plugins
 
 
 logger = logging.getLogger(__name__)
@@ -175,6 +176,13 @@ async def websocket_endpoint(
     is_resuming_session = requested_uuid is not None and workspace_session.id == requested_uuid
     resume_session_id = str(workspace_session.id) if is_resuming_session else None
 
+    # Discover any locally installed plugins for this workspace
+    plugin_roots = discover_plugins(workspace)
+    plugins_config = [
+        {"type": "local", "path": str(root)}
+        for root in plugin_roots
+    ]
+
     # Create Claude SDK client - working in workspace directory
     options = ClaudeAgentOptions(
         cli_path=settings.claude_cli_path,
@@ -191,6 +199,7 @@ All files you create will be in this workspace directory.
 Be concise and helpful in your responses.""",
         continue_conversation=is_resuming_session,
         resume=resume_session_id,
+        plugins=plugins_config or None,
     )
 
     client = ClaudeSDKClient(options)

@@ -11,7 +11,7 @@ def clear_settings_cache():
 
 
 def test_get_settings_requires_secret(monkeypatch):
-    monkeypatch.delenv("JWT_SECRET_KEY", raising=False)
+    monkeypatch.setenv("JWT_SECRET_KEY", "change-me")
 
     with pytest.raises(RuntimeError):
         config.get_settings()

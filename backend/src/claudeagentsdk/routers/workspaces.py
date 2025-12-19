@@ -1,9 +1,12 @@
+import io
 import logging
+import re
+import shutil
+import tempfile
+import zipfile
 from pathlib import Path
 from typing import List
 from uuid import UUID
-import shutil
-import re
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.responses import PlainTextResponse
@@ -13,12 +16,16 @@ from ..config import get_settings
 from ..db import get_session
 from ..dependencies import get_current_user
 from ..models import User, Workspace, WorkspaceFile
+from ..plugins import discover_plugins, get_workspace_plugins_root, load_plugin_manifest
 from ..schemas import WorkspaceCreate, WorkspaceRead, WorkspaceFileRead
 
 
 router = APIRouter(prefix="/api/workspaces", tags=["workspaces"])
 
 logger = logging.getLogger(__name__)
+
+
+MAX_PLUGIN_ARCHIVE_SIZE_BYTES = 50 * 1024 * 1024  # 50MB
 
 
 def sanitize_filename(filename: str) -> str:
@@ -28,6 +35,21 @@ def sanitize_filename(filename: str) -> str:
     # Allow only alphanumeric, dots, dashes, underscores
     filename = re.sub(r'[^\w\.\-]', '_', filename)
     return filename[:255]  # Limit length
+
+
+def _ensure_within_workspace(workspace: Workspace, path: Path) -> Path:
+    """Ensure *path* is inside the workspace directory.
+
+    Raises HTTPException if the resolved path escapes the workspace root.
+    """
+
+    workspace_root = Path(workspace.directory_path).resolve()
+    resolved = Path(path).resolve()
+    try:
+        resolved.relative_to(workspace_root)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid path")
+    return resolved
 
 
 @router.post("/", response_model=WorkspaceRead, status_code=status.HTTP_201_CREATED)
@@ -231,6 +253,164 @@ def list_workspace_files(
         )
         for f in files
     ]
+
+
+@router.get("/{workspace_id}/plugins")
+def list_plugins(
+    workspace_id: UUID,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """List installed plugins for a workspace."""
+
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    plugin_roots = discover_plugins(workspace)
+
+    items = []
+    for root in plugin_roots:
+        manifest = load_plugin_manifest(root) or {}
+        name = manifest.get("name") or root.name
+        items.append(
+            {
+                "plugin_name": name,
+                "manifest": manifest,
+            }
+        )
+
+    return items
+
+
+@router.post("/{workspace_id}/plugins/upload", status_code=status.HTTP_201_CREATED)
+async def upload_plugin(
+    workspace_id: UUID,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Upload a zipped Agent SDK plugin for a workspace.
+
+    The uploaded archive must contain exactly one plugin root directory
+    with a ``.claude-plugin/plugin.json`` manifest, as created by
+    Claude Desktop/Code.
+    """
+
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    if not file.filename or not file.filename.lower().endswith(".zip"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only .zip archives are supported")
+
+    plugins_root = get_workspace_plugins_root(workspace)
+    _ensure_within_workspace(workspace, plugins_root)
+
+    # Read the full content once so we can enforce size limits and hand
+    # it to zipfile.ZipFile safely.
+    content = await file.read()
+    if len(content) > MAX_PLUGIN_ARCHIVE_SIZE_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Plugin archive too large")
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as zf:
+            # Basic zip-slip prevention and size accounting
+            total_size = 0
+            for info in zf.infolist():
+                name = info.filename
+                if name.startswith("/") or name.startswith("\\"):
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid archive path")
+
+                parts = Path(name).parts
+                if any(part in ("..", "") for part in parts):
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid archive path")
+
+                total_size += info.file_size
+                if total_size > MAX_PLUGIN_ARCHIVE_SIZE_BYTES:
+                    raise HTTPException(
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        detail="Plugin archive too large",
+                    )
+
+            with tempfile.TemporaryDirectory() as tmpdir:
+                extract_root = Path(tmpdir)
+                zf.extractall(path=extract_root)
+
+                candidates = []
+
+                # Case 1: manifest at archive root
+                if (extract_root / ".claude-plugin" / "plugin.json").exists():
+                    candidates.append(extract_root)
+
+                # Case 2: manifest in a single top-level folder
+                for child in extract_root.iterdir():
+                    if not child.is_dir():
+                        continue
+                    if (child / ".claude-plugin" / "plugin.json").exists():
+                        candidates.append(child)
+
+                # Deduplicate candidates
+                unique_candidates = []
+                seen = set()
+                for c in candidates:
+                    key = str(c.resolve())
+                    if key not in seen:
+                        seen.add(key)
+                        unique_candidates.append(c)
+
+                if not unique_candidates:
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No plugin manifest found in archive")
+                if len(unique_candidates) > 1:
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Archive contains multiple plugins; upload one at a time")
+
+                plugin_root = unique_candidates[0]
+                manifest = load_plugin_manifest(plugin_root)
+                plugin_name = (manifest or {}).get("name") or plugin_root.name
+
+                dest = plugins_root / plugin_name
+                dest = _ensure_within_workspace(workspace, dest)
+
+                if dest.exists():
+                    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Plugin already installed")
+
+                shutil.move(str(plugin_root), str(dest))
+
+    except HTTPException:
+        raise
+    except zipfile.BadZipFile:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid ZIP archive")
+    except Exception as exc:  # pragma: no cover - unexpected failure
+        logger.exception("Failed to upload plugin for workspace %s", workspace_id)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to process plugin archive") from exc
+
+    manifest = load_plugin_manifest(dest) or {}
+    return {
+        "plugin_name": plugin_name,
+        "manifest": manifest,
+    }
+
+
+@router.delete("/{workspace_id}/plugins/{plugin_name}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_plugin(
+    workspace_id: UUID,
+    plugin_name: str,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Delete a plugin and all of its contents from a workspace."""
+
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    plugins_root = get_workspace_plugins_root(workspace)
+    dest = plugins_root / plugin_name
+    dest = _ensure_within_workspace(workspace, dest)
+
+    if dest.exists() and dest.is_dir():
+        shutil.rmtree(dest)
+
 
 
 @router.get("/{workspace_id}/files/{file_id}/content", response_class=PlainTextResponse)

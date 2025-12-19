@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = Field(default=60 * 24)
     workspace_root: str = Field(default_factory=lambda: str(Path(__file__).resolve().parents[2]))
     claude_cli_path: str = Field(default="/app/node_modules/.bin/claude")
+    workspace_plugins_subdir: str = Field(default=".claude-plugins")
     permitted_static_extensions: List[str] = Field(
         default=[
             ".py",

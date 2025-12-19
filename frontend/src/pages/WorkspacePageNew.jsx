@@ -11,6 +11,7 @@ import FileUpload from '../components/workspace/FileUpload.jsx';
 import ToolTimeline from '../components/workspace/ToolTimeline.jsx';
 import TopBar from '../components/workspace/TopBar.jsx';
 import WorkspaceSelector from '../components/workspace/WorkspaceSelector.jsx';
+import WorkspacePluginsPanel from '../components/workspace/WorkspacePluginsPanel.jsx';
 
 const WorkspacePageNew = () => {
   const navigate = useNavigate();
@@ -128,6 +129,7 @@ const WorkspacePageNew = () => {
         {selectedWorkspaceId && (
           <aside className="flex w-80 flex-col gap-4 border-l border-slate-800 bg-slate-900/40 p-6">
             <ToolTimeline events={toolEvents} />
+            <WorkspacePluginsPanel workspaceId={selectedWorkspaceId} />
           </aside>
         )}
       </div>

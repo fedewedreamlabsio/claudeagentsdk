@@ -54,7 +54,21 @@ def test_register_and_login_flow():
 
         headers = {"Authorization": f"Bearer {token}"}
 
-        response = client.post("/api/sessions", json={"title": "Test Session"}, headers=headers)
+        # Create a workspace for this user
+        ws_response = client.post(
+            "/api/workspaces",
+            json={"name": "Test Workspace", "description": "Auth flow workspace"},
+            headers=headers,
+        )
+        assert ws_response.status_code == 201, ws_response.text
+        workspace_id = ws_response.json()["id"]
+
+        # Create a session attached to that workspace
+        response = client.post(
+            "/api/sessions",
+            json={"title": "Test Session", "workspace_id": workspace_id},
+            headers=headers,
+        )
         assert response.status_code == 201, response.text
         session_id = response.json()["id"]
 
@@ -62,6 +76,7 @@ def test_register_and_login_flow():
         assert response.status_code == 200
         assert any(row["id"] == session_id for row in response.json())
 
+        # Legacy file tree endpoint should still be accessible
         response = client.get("/api/files/tree", headers=headers)
         assert response.status_code == 200
         tree = response.json()

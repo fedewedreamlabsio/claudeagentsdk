@@ -60,6 +60,18 @@ export const api = {
   },
   deleteFile: (workspaceId, fileId) => client.delete(`/api/workspaces/${workspaceId}/files/${fileId}`),
 
+  // Workspace Plugins
+  listPlugins: (workspaceId) => client.get(`/api/workspaces/${workspaceId}/plugins`),
+  uploadPlugin: (workspaceId, file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return client.post(`/api/workspaces/${workspaceId}/plugins/upload`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+  deletePlugin: (workspaceId, pluginName) =>
+    client.delete(`/api/workspaces/${workspaceId}/plugins/${encodeURIComponent(pluginName)}`),
+
   // Sessions (kept for backward compatibility)
   listSessions: (workspaceId) => client.get('/api/sessions', {
     params: workspaceId ? { workspace_id: workspaceId } : undefined,

@@ -18,6 +18,7 @@ export default [
         document: 'readonly',
         WebSocket: 'readonly',
         URL: 'readonly',
+        FormData: 'readonly',
         console: 'readonly',
         describe: 'readonly',
         it: 'readonly',
