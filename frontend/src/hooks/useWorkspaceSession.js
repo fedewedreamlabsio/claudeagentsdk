@@ -279,7 +279,25 @@ export const useWorkspaceSession = (options) => {
 
   const sendMessage = (content) => {
     const trimmed = content.trim();
-    if (!trimmed || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+    if (!trimmed) return false;
+
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      // Reflect the actual connection state so the UI doesn't appear
+      // "green" while sends silently fail.
+      setConnectionStatus('disconnected');
+      setIsProcessing(false);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `error-${Date.now()}`,
+          role: 'system',
+          content:
+            'Connection to Claude was lost. Please reload the page or reselect the workspace to reconnect.',
+          createdAt: new Date().toISOString(),
+          streaming: false,
+        },
+      ]);
       return false;
     }
 
@@ -294,7 +312,7 @@ export const useWorkspaceSession = (options) => {
       },
     ]);
 
-    wsRef.current.send(JSON.stringify({ message: trimmed }));
+    ws.send(JSON.stringify({ message: trimmed }));
     setIsProcessing(true);
     return true;
   };
