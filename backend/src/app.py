@@ -105,15 +105,26 @@ app = FastAPI(
 )
 
 
-frontend_url = os.getenv("FRONTEND_URL", "")
-default_origins = [
+default_origins = {
     "http://localhost:3000",
     "http://localhost:5173",
     "http://127.0.0.1:5173",
-]
-allow_origins = default_origins
-if frontend_url:
-    allow_origins = [frontend_url]
+}
+
+configured_origins = os.getenv("ALLOWED_ORIGINS") or os.getenv("FRONTEND_URL", "")
+if configured_origins:
+    for origin in configured_origins.split(","):
+        origin = origin.strip()
+        if origin:
+            default_origins.add(origin)
+
+allow_origins = list(default_origins)
+
+if settings.extra_cors_origins:
+    allow_origins.extend(settings.extra_cors_origins)
+
+seen = set()
+allow_origins = [origin for origin in allow_origins if origin and not (origin in seen or seen.add(origin))]
 
 app.add_middleware(
     CORSMiddleware,

@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     clerk_test_mode: bool = Field(default=False, alias="CLERK_TEST_MODE")
     require_byok: bool = Field(default=True, alias="BYOK_REQUIRED")
     fernet_key: str = Field(..., alias="FERNET_KEY")
+    extra_cors_origins_raw: str | None = Field(default=None, alias="EXTRA_CORS_ORIGINS")
     permitted_static_extensions: List[str] = Field(
         default=[
             ".py",
@@ -69,6 +70,13 @@ class Settings(BaseSettings):
         if len(decoded) != 32:
             raise ValueError("FERNET_KEY must decode to exactly 32 bytes")
         return value
+
+    @property
+    def extra_cors_origins(self) -> List[str]:
+        raw = self.extra_cors_origins_raw
+        if not raw:
+            return []
+        return [item.strip() for item in raw.split(",") if item.strip()]
 
     @model_validator(mode="after")
     def _validate_workspace(self) -> "Settings":
