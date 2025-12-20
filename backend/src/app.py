@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import re
 import sys
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -10,9 +11,10 @@ from uuid import UUID
 
 from dotenv import load_dotenv
 
-# Load .env file to make environment variables available to Claude SDK
-env_path = Path(__file__).parent.parent / ".env"
-load_dotenv(dotenv_path=env_path)
+# Load local dev .env file (Railway should use service variables, not repo .env).
+if not os.getenv("RAILWAY_ENVIRONMENT"):
+    env_path = Path(__file__).parent.parent / ".env"
+    load_dotenv(dotenv_path=env_path)
 
 # Fix for Windows: Set event loop policy to support subprocesses
 if sys.platform == "win32":
@@ -63,6 +65,33 @@ def _normalize_origin(origin: str) -> str:
     if value.endswith("/") and len(value) > len("https://"):
         value = value.rstrip("/")
     return value
+
+
+def _build_cors_configuration(origins: List[str]) -> Tuple[List[str], Optional[str]]:
+    allow_origins: List[str] = []
+    regex_parts: List[str] = []
+
+    for origin in origins:
+        cleaned = _normalize_origin(origin)
+        if not cleaned:
+            continue
+
+        if cleaned == "*":
+            return ["*"], None
+
+        if "*" in cleaned:
+            regex_parts.append(re.escape(cleaned).replace(r"\\*", ".*"))
+        else:
+            allow_origins.append(cleaned)
+
+    seen = set()
+    allow_origins = [origin for origin in allow_origins if origin and not (origin in seen or seen.add(origin))]
+
+    allow_origin_regex = None
+    if regex_parts:
+        allow_origin_regex = f"(?:{'|'.join(regex_parts)})"
+
+    return allow_origins, allow_origin_regex
 
 
 def _resolve_user_api_key(session: Session, user: User) -> Tuple[Optional[Dict[str, str]], Optional[str]]:
@@ -116,6 +145,8 @@ default_origins = {
     "http://localhost:3000",
     "http://localhost:5173",
     "http://127.0.0.1:5173",
+    "https://claudeagentsdk.vercel.app",
+    "https://claudeagentsdk-*.vercel.app",
 }
 
 configured_origins = os.getenv("ALLOWED_ORIGINS") or os.getenv("FRONTEND_URL", "")
@@ -130,16 +161,18 @@ allow_origins = list(default_origins)
 if settings.extra_cors_origins:
     allow_origins.extend(settings.extra_cors_origins)
 
-seen = set()
-allow_origins = [origin for origin in allow_origins if origin and not (origin in seen or seen.add(origin))]
+allow_origins, allow_origin_regex = _build_cors_configuration(allow_origins)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=allow_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+cors_kwargs = {
+    "allow_origins": allow_origins,
+    "allow_credentials": True,
+    "allow_methods": ["*"],
+    "allow_headers": ["*"],
+}
+if allow_origin_regex:
+    cors_kwargs["allow_origin_regex"] = allow_origin_regex
+
+app.add_middleware(CORSMiddleware, **cors_kwargs)
 
 app.include_router(auth_router.router)
 app.include_router(workspaces_router.router)
