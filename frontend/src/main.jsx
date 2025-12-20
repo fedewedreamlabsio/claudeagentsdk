@@ -23,16 +23,16 @@ if (!PUBLISHABLE_KEY) {
 }
 
 const ClerkAuthBridge = ({ children }) => {
-  const { getToken, isLoaded } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
 
-  React.useEffect(() => {
-    configureClientAuth(async () => {
-      if (!isLoaded) {
-        return null;
-      }
-      return getToken();
-    });
-  }, [getToken, isLoaded]);
+  // Configure axios auth before rendering the app so initial React Query
+  // requests don't race the useEffect.
+  configureClientAuth(() => {
+    if (!isLoaded || !isSignedIn) {
+      return null;
+    }
+    return getToken();
+  });
 
   if (!isLoaded) {
     return (

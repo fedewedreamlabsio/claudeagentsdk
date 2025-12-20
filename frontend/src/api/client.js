@@ -44,8 +44,8 @@ export const buildWebSocketUrl = (workspaceId, token, sessionId) => {
 
 export const api = {
   // Workspaces
-  listWorkspaces: () => client.get('/api/workspaces'),
-  createWorkspace: (payload) => client.post('/api/workspaces', payload),
+  listWorkspaces: () => client.get('/api/workspaces/'),
+  createWorkspace: (payload) => client.post('/api/workspaces/', payload),
   getWorkspace: (workspaceId) => client.get(`/api/workspaces/${workspaceId}`),
   deleteWorkspace: (workspaceId) => client.delete(`/api/workspaces/${workspaceId}`),
 
