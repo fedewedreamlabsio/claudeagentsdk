@@ -43,8 +43,9 @@ export const useWorkspaceSession = (options) => {
   const sessionMap = useWorkspaceSessionStore((state) => state.sessionMap);
   const persistSessionId = useWorkspaceSessionStore((state) => state.setSessionId);
   const clearPersistedSessionId = useWorkspaceSessionStore((state) => state.clearSessionId);
+  const sessionsHydrated = useWorkspaceSessionStore((state) => state.hydrated);
 
-  const storedSessionId = workspaceId ? sessionMap[workspaceId] ?? null : null;
+  const storedSessionId = workspaceId && sessionsHydrated ? sessionMap[workspaceId] ?? null : null;
   const resumeSessionId = storedSessionId || providedSessionId || null;
 
   const [currentSessionId, setCurrentSessionId] = useState(resumeSessionId);
@@ -116,10 +117,11 @@ export const useWorkspaceSession = (options) => {
         setTotalCostUsd(data.total_cost_usd || 0);
         setConnectionStatus((status) => (status === 'streaming' ? status : 'ready'));
       })
-      .catch(() => {
+      .catch((error) => {
         if (cancelled) return;
         setConnectionStatus('error');
-        if (workspaceIdRef.current) {
+        const statusCode = error?.response?.status;
+        if (statusCode === 404 && workspaceIdRef.current) {
           clearPersistedSessionId(workspaceIdRef.current);
         }
       });
@@ -130,7 +132,7 @@ export const useWorkspaceSession = (options) => {
   }, [currentSessionId, token, clearPersistedSessionId]);
 
   useEffect(() => {
-    if (!workspaceId || !token) {
+    if (!workspaceId || !token || !sessionsHydrated) {
       return undefined;
     }
 
@@ -249,9 +251,6 @@ export const useWorkspaceSession = (options) => {
           case 'error':
             setIsProcessing(false);
             setConnectionStatus('error');
-            if (workspaceIdRef.current) {
-              clearPersistedSessionId(workspaceIdRef.current);
-            }
             setMessages((prev) => [
               ...prev,
               {
@@ -275,7 +274,7 @@ export const useWorkspaceSession = (options) => {
       ws.close(1000, 'switching session');
       wsRef.current = null;
     };
-  }, [workspaceId, token, persistSessionId, clearPersistedSessionId]);
+  }, [workspaceId, token, persistSessionId, clearPersistedSessionId, sessionsHydrated]);
 
   const sendMessage = (content) => {
     const trimmed = content.trim();

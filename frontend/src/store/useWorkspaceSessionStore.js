@@ -7,6 +7,7 @@ const useWorkspaceSessionStore = create(
   persist(
     (set, get) => ({
       sessionMap: {},
+      hydrated: false,
       getSessionId: (workspaceId) => get().sessionMap[workspaceId] || null,
       setSessionId: (workspaceId, sessionId) => {
         set((state) => ({
@@ -23,13 +24,20 @@ const useWorkspaceSessionStore = create(
           return { sessionMap: next };
         });
       },
-      reset: () => set({ sessionMap: {} }),
+      setHydrated: () => set({ hydrated: true }),
+      reset: () => set({ sessionMap: {}, hydrated: true }),
     }),
     {
       name: 'workspace-session-map',
       version: 1,
       storage: storage ? createJSONStorage(() => storage) : undefined,
       partialize: (state) => ({ sessionMap: state.sessionMap }),
+      onRehydrateStorage: () => (state, error) => {
+        if (error) {
+          console.error('Failed to rehydrate workspace session store', error);
+        }
+        state?.setHydrated?.();
+      },
     },
   ),
 );
