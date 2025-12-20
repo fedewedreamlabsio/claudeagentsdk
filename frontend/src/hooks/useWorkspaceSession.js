@@ -23,21 +23,42 @@ const convertToolEvent = (event) => ({
 
 const normalizeOptions = (input) => {
   if (!input) {
-    return { workspaceId: null, sessionId: null };
+    return {
+      workspaceId: null,
+      sessionId: null,
+      requireUserApiKey: false,
+      userHasKey: false,
+      userKeyStatusReady: true,
+    };
   }
 
   if (typeof input === 'string') {
-    return { workspaceId: null, sessionId: input };
+    return {
+      workspaceId: null,
+      sessionId: input,
+      requireUserApiKey: false,
+      userHasKey: false,
+      userKeyStatusReady: true,
+    };
   }
 
   return {
     workspaceId: input.workspaceId ?? null,
     sessionId: input.sessionId ?? null,
+    requireUserApiKey: input.requireUserApiKey ?? false,
+    userHasKey: input.userHasKey ?? false,
+    userKeyStatusReady: input.userKeyStatusReady ?? true,
   };
 };
 
 export const useWorkspaceSession = (options) => {
-  const { workspaceId, sessionId: providedSessionId } = normalizeOptions(options);
+  const {
+    workspaceId,
+    sessionId: providedSessionId,
+    requireUserApiKey,
+    userHasKey,
+    userKeyStatusReady,
+  } = normalizeOptions(options);
 
   const { getToken, isSignedIn } = useAuth();
   const sessionMap = useWorkspaceSessionStore((state) => state.sessionMap);
@@ -58,6 +79,7 @@ export const useWorkspaceSession = (options) => {
   const resumeSessionIdRef = useRef(resumeSessionId);
   const workspaceIdRef = useRef(workspaceId);
   const lastFetchedSessionIdRef = useRef(null);
+  const warnedWorkspaceRef = useRef(null);
 
   useEffect(() => {
     resumeSessionIdRef.current = resumeSessionId;
@@ -81,6 +103,7 @@ export const useWorkspaceSession = (options) => {
       setIsProcessing(false);
       setConnectionStatus('idle');
       lastFetchedSessionIdRef.current = null;
+      warnedWorkspaceRef.current = null;
     }
   }, [workspaceId]);
 
@@ -93,6 +116,41 @@ export const useWorkspaceSession = (options) => {
       lastFetchedSessionIdRef.current = null;
     }
   }, [currentSessionId]);
+
+  useEffect(() => {
+    if (!workspaceId || !requireUserApiKey) {
+      return;
+    }
+
+    if (!userKeyStatusReady) {
+      setConnectionStatus((status) => (status === 'streaming' ? status : 'loading'));
+      return;
+    }
+
+    if (!userHasKey) {
+      if (wsRef.current) {
+        wsRef.current.close(1000, 'missing api key');
+        wsRef.current = null;
+      }
+      setConnectionStatus('requires-api-key');
+      setIsProcessing(false);
+      if (warnedWorkspaceRef.current !== workspaceId) {
+        warnedWorkspaceRef.current = workspaceId;
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `system-byok-${Date.now()}`,
+            role: 'system',
+            content: 'Add your Anthropic API key in the sidebar settings before starting this workspace.',
+            createdAt: new Date().toISOString(),
+            streaming: false,
+          },
+        ]);
+      }
+    } else if (warnedWorkspaceRef.current === workspaceId) {
+      warnedWorkspaceRef.current = null;
+    }
+  }, [workspaceId, requireUserApiKey, userHasKey, userKeyStatusReady]);
 
   useEffect(() => {
     if (!isSignedIn || !currentSessionId) {
@@ -132,7 +190,12 @@ export const useWorkspaceSession = (options) => {
   }, [currentSessionId, isSignedIn, clearPersistedSessionId]);
 
   useEffect(() => {
-    if (!workspaceId || !sessionsHydrated || !isSignedIn) {
+    const awaitingKey = requireUserApiKey && (!userKeyStatusReady || !userHasKey);
+
+    if (!workspaceId || !sessionsHydrated || !isSignedIn || awaitingKey) {
+      if (awaitingKey && userKeyStatusReady && !userHasKey) {
+        setConnectionStatus('requires-api-key');
+      }
       return undefined;
     }
 
@@ -294,11 +357,35 @@ export const useWorkspaceSession = (options) => {
       }
       wsRef.current = null;
     };
-  }, [workspaceId, persistSessionId, clearPersistedSessionId, sessionsHydrated, getToken, isSignedIn]);
+  }, [
+    workspaceId,
+    persistSessionId,
+    clearPersistedSessionId,
+    sessionsHydrated,
+    getToken,
+    isSignedIn,
+    requireUserApiKey,
+    userHasKey,
+    userKeyStatusReady,
+  ]);
 
   const sendMessage = (content) => {
     const trimmed = content.trim();
     if (!trimmed) return false;
+
+    if (requireUserApiKey && (!userHasKey || !userKeyStatusReady)) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `error-${Date.now()}`,
+          role: 'system',
+          content: 'Add your Anthropic API key before sending messages.',
+          createdAt: new Date().toISOString(),
+          streaming: false,
+        },
+      ]);
+      return false;
+    }
 
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -344,5 +431,7 @@ export const useWorkspaceSession = (options) => {
     isProcessing,
     totalCostUsd,
     sendMessage,
+    requiresUserApiKey: requireUserApiKey,
+    userHasApiKey: userHasKey,
   };
 };

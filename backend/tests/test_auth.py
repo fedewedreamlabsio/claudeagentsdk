@@ -8,7 +8,9 @@ os.environ.setdefault("CLERK_TEST_MODE", "true")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import app  # noqa: E402
+from app import _resolve_user_api_key, app  # noqa: E402
+from claudeagentsdk.db import SessionLocal  # noqa: E402
+from claudeagentsdk.models import User  # noqa: E402
 
 
 def setup_module(module):  # noqa: D401
@@ -114,3 +116,40 @@ def test_api_key_crud():
         resp = client.get("/api/auth/api-key", headers=headers)
         assert resp.status_code == 200
         assert resp.json() is None
+
+
+def test_resolve_user_api_key_requires_personal_key():
+    with get_client() as client:
+        headers = auth_headers("require-check@example.com")
+
+        profile_resp = client.get("/api/auth/profile", headers=headers)
+        assert profile_resp.status_code == 200
+
+        with SessionLocal() as session:
+            user = session.query(User).filter(User.email == "require-check@example.com").first()
+            env, message = _resolve_user_api_key(session, user)
+            assert env is None
+            assert message and "Anthropic API key is required" in message
+
+
+def test_resolve_user_api_key_returns_env_when_present():
+    with get_client() as client:
+        headers = auth_headers("resolve-present@example.com")
+
+        profile_resp = client.get("/api/auth/profile", headers=headers)
+        assert profile_resp.status_code == 200
+
+        resp = client.post(
+            "/api/auth/api-key",
+            json={"provider": "anthropic", "api_key": "sk-ant-placeholder-USER"},
+            headers=headers,
+        )
+        assert resp.status_code == 201
+
+        with SessionLocal() as session:
+            user = session.query(User).filter(User.email == "resolve-present@example.com").first()
+            env, message = _resolve_user_api_key(session, user)
+            assert message is None
+            assert env == {"ANTHROPIC_API_KEY": "sk-ant-placeholder-USER"}
+
+

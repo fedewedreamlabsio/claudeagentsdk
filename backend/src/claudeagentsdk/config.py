@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     clerk_secret_key: str | None = Field(default=None, alias="CLERK_SECRET_KEY")
     clerk_api_base_url: str = Field(default="https://api.clerk.com", alias="CLERK_API_BASE_URL")
     clerk_test_mode: bool = Field(default=False, alias="CLERK_TEST_MODE")
+    require_byok: bool = Field(default=True, alias="BYOK_REQUIRED")
     fernet_key: str = Field(..., alias="FERNET_KEY")
     permitted_static_extensions: List[str] = Field(
         default=[

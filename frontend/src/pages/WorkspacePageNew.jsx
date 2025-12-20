@@ -40,13 +40,29 @@ const WorkspacePageNew = () => {
   });
 
   const {
+    data: userApiKey,
+    isLoading: loadingUserApiKey,
+  } = useQuery({
+    queryKey: ['user-api-key'],
+    queryFn: async () => {
+      const { data } = await api.getUserApiKey();
+      return data;
+    },
+  });
+
+  const {
     messages,
     toolEvents,
     connectionStatus,
     isProcessing,
     totalCostUsd,
     sendMessage,
-  } = useWorkspaceSession({ workspaceId: selectedWorkspaceId });
+  } = useWorkspaceSession({
+    workspaceId: selectedWorkspaceId,
+    requireUserApiKey: true,
+    userHasKey: Boolean(userApiKey),
+    userKeyStatusReady: !loadingUserApiKey,
+  });
 
   const handleSelectWorkspace = (workspaceId) => {
     setSelectedWorkspaceId(workspaceId);
@@ -130,7 +146,12 @@ const WorkspacePageNew = () => {
               <ChatPanel messages={messages} isProcessing={isProcessing} />
               <Composer
                 onSend={handleSendMessage}
-                disabled={isProcessing || connectionStatus === 'connecting' || connectionStatus === 'loading'}
+                disabled={
+                  isProcessing ||
+                  connectionStatus === 'connecting' ||
+                  connectionStatus === 'loading' ||
+                  connectionStatus === 'requires-api-key'
+                }
               />
             </>
           )}

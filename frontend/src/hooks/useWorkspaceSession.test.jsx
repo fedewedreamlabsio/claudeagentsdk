@@ -141,4 +141,32 @@ describe('useWorkspaceSession', () => {
     expect(socket.sent.pop()).toContain('Hello world');
     expect(useWorkspaceSessionStore.getState().getSessionId('workspace-1')).toBe('session-2');
   });
+
+  it('blocks connection when BYOK is required but missing', async () => {
+    let latest;
+
+    const Probe = ({ workspaceId }) => {
+      const value = useWorkspaceSession({
+        workspaceId,
+        requireUserApiKey: true,
+        userHasKey: false,
+        userKeyStatusReady: true,
+      });
+      latest = value;
+      return null;
+    };
+
+    await act(async () => {
+      render(<Probe workspaceId="workspace-missing-key" />);
+    });
+
+    expect(MockWebSocket.instances).toHaveLength(0);
+    expect(latest.connectionStatus).toBe('requires-api-key');
+    expect(latest.messages.at(-1)?.content).toContain('Add your Anthropic API key');
+
+    act(() => {
+      const ok = latest.sendMessage('Hello');
+      expect(ok).toBe(false);
+    });
+  });
 });

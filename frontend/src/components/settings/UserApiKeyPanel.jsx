@@ -56,8 +56,8 @@ const UserApiKeyPanel = () => {
       <div className="border-b border-slate-800 px-4 py-3">
         <h3 className="text-sm font-semibold text-slate-200">Bring Your Own Anthropic Key</h3>
         <p className="mt-1 text-xs text-slate-500">
-          Use your own billing by pasting an <code className="rounded bg-slate-950/60 px-1">sk-ant-</code> key. Stored keys are encrypted
-          and only the last 4 digits are shown here.
+          Workspace sessions require your own <code className="rounded bg-slate-950/60 px-1">sk-ant-</code> key. Stored keys are encrypted and
+          only the last 4 digits are shown here.
         </p>
       </div>
       <div className="space-y-3 px-4 py-4 text-xs text-slate-300">
@@ -79,7 +79,7 @@ const UserApiKeyPanel = () => {
             </button>
           </div>
         ) : (
-          <p className="text-slate-500">No personal key saved. The default server key will be used.</p>
+          <p className="text-slate-500">No personal key saved. Workspace chats cannot start until you add one.</p>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-2">

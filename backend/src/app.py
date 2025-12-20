@@ -5,7 +5,7 @@ import sys
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 from uuid import UUID
 
 from dotenv import load_dotenv
@@ -56,6 +56,26 @@ from claudeagentsdk.crypto import decrypt_secret
 logger = logging.getLogger(__name__)
 
 settings = get_settings()
+
+
+def _resolve_user_api_key(session: Session, user: User) -> Tuple[Optional[Dict[str, str]], Optional[str]]:
+    api_key_entry = (
+        session.query(UserAPIKey)
+        .filter(UserAPIKey.user_id == user.id, UserAPIKey.provider == APIProvider.ANTHROPIC)
+        .first()
+    )
+    if api_key_entry:
+        try:
+            user_api_key = decrypt_secret(api_key_entry.encrypted_key)
+        except ValueError:
+            logger.warning("Failed to decrypt user API key for user %s", user.id)
+            return None, "Stored Anthropic API key could not be decrypted. Remove it and add a new key."
+        return {"ANTHROPIC_API_KEY": user_api_key}, None
+
+    if settings.require_byok:
+        return None, "A personal Anthropic API key is required. Add one in Settings -> Bring Your Own Key to continue."
+
+    return None, None
 
 
 class ActiveClaudeSession:
@@ -147,6 +167,19 @@ async def websocket_endpoint(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
+    environment, byok_error_message = _resolve_user_api_key(session, user)
+
+    if byok_error_message:
+        await websocket.accept()
+        await websocket.send_json(
+            {
+                "type": "error",
+                "message": byok_error_message,
+            }
+        )
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
     requested_session_id = websocket.query_params.get("session_id")
     requested_uuid: Optional[UUID] = None
     workspace_session: WorkspaceSession | None = None
@@ -193,19 +226,6 @@ async def websocket_endpoint(
         {"type": "local", "path": str(root)}
         for root in plugin_roots
     ]
-
-    environment = None
-    api_key_entry = (
-        session.query(UserAPIKey)
-        .filter(UserAPIKey.user_id == user.id, UserAPIKey.provider == APIProvider.ANTHROPIC)
-        .first()
-    )
-    if api_key_entry:
-        try:
-            user_api_key = decrypt_secret(api_key_entry.encrypted_key)
-            environment = {"ANTHROPIC_API_KEY": user_api_key}
-        except ValueError:
-            logger.warning("Failed to decrypt user API key for user %s", user.id)
 
     # Create Claude SDK client - working in workspace directory
     options = ClaudeAgentOptions(

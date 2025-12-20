@@ -4,8 +4,9 @@ from claudeagentsdk import config
 
 
 @pytest.fixture(autouse=True)
-def clear_settings_cache():
+def clear_settings_cache(monkeypatch):
     config.get_settings.cache_clear()
+    monkeypatch.setenv("FERNET_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
     yield
     config.get_settings.cache_clear()
 
