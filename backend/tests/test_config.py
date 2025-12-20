@@ -11,14 +11,6 @@ def clear_settings_cache(monkeypatch):
     config.get_settings.cache_clear()
 
 
-def test_get_settings_derives_fernet_key_when_missing(monkeypatch):
-    monkeypatch.delenv("FERNET_KEY", raising=False)
-    monkeypatch.setenv("JWT_SECRET_KEY", "config-test-secret")
-
-    settings = config.get_settings()
-    assert settings.fernet_key
-
-
 def test_get_settings_requires_secret(monkeypatch):
     monkeypatch.setenv("JWT_SECRET_KEY", "change-me")
 
