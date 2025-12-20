@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,6 +9,8 @@ vi.mock('../../api/client.js', () => ({
     ] }),
     uploadPlugin: vi.fn().mockResolvedValue({ data: {} }),
     deletePlugin: vi.fn().mockResolvedValue({}),
+    getMcpConfig: vi.fn().mockResolvedValue({ data: { entries: { 'n8n-mcp': { url: 'https://api.example' } }, exists: true } }),
+    upsertMcpConfig: vi.fn().mockResolvedValue({ data: {} }),
   },
 }));
 
@@ -38,5 +40,23 @@ describe('WorkspacePluginsPanel', () => {
 
     expect(await screen.findByText('demo-plugin')).toBeInTheDocument();
     expect(screen.getByText(/Demo plugin/i)).toBeInTheDocument();
+    expect(await screen.findByText('Core MCP Servers')).toBeInTheDocument();
+    expect(screen.getByText('https://api.example')).toBeInTheDocument();
+  });
+
+  it('submits MCP snippet', async () => {
+    renderWithClient(<WorkspacePluginsPanel workspaceId="workspace-1" />);
+
+    const textarea = await screen.findByPlaceholderText(/n8n-mcp/i);
+    fireEvent.change(textarea, { target: { value: '{"demo-mcp": { "url": "https://demo" }}' } });
+    const submitButton = screen.getByRole('button', { name: /Save MCP config/i });
+    fireEvent.click(submitButton);
+
+    await waitFor(() => {
+      expect(api.upsertMcpConfig).toHaveBeenCalledWith('workspace-1', {
+        entries: { 'demo-mcp': { url: 'https://demo' } },
+        mode: 'merge',
+      });
+    });
   });
 });

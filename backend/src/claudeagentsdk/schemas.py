@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, EmailStr
@@ -92,3 +92,14 @@ class FileNode(BaseModel):
 
 
 FileNode.model_rebuild()
+
+
+class WorkspaceMCPConfig(BaseModel):
+    path: str
+    entries: Dict[str, Any]
+    exists: bool = False
+
+
+class WorkspaceMCPConfigUpdate(BaseModel):
+    entries: Dict[str, Any]
+    mode: Literal["merge", "replace"] = "merge"

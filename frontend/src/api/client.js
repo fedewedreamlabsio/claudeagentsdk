@@ -72,6 +72,10 @@ export const api = {
   deletePlugin: (workspaceId, pluginName) =>
     client.delete(`/api/workspaces/${workspaceId}/plugins/${encodeURIComponent(pluginName)}`),
 
+  // Workspace MCP Config
+  getMcpConfig: (workspaceId) => client.get(`/api/workspaces/${workspaceId}/mcp`),
+  upsertMcpConfig: (workspaceId, payload) => client.post(`/api/workspaces/${workspaceId}/mcp`, payload),
+
   // Sessions (kept for backward compatibility)
   listSessions: (workspaceId) => client.get('/api/sessions', {
     params: workspaceId ? { workspace_id: workspaceId } : undefined,

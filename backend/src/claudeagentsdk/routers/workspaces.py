@@ -6,7 +6,7 @@ import shutil
 import tempfile
 import zipfile
 from pathlib import Path
-from typing import List
+from typing import Any, Dict, List
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
@@ -18,7 +18,13 @@ from ..db import get_session
 from ..dependencies import get_current_user
 from ..models import User, Workspace, WorkspaceFile
 from ..plugins import discover_plugins, get_workspace_plugins_root, load_plugin_manifest
-from ..schemas import WorkspaceCreate, WorkspaceRead, WorkspaceFileRead
+from ..schemas import (
+    WorkspaceCreate,
+    WorkspaceFileRead,
+    WorkspaceMCPConfig,
+    WorkspaceMCPConfigUpdate,
+    WorkspaceRead,
+)
 
 
 router = APIRouter(prefix="/api/workspaces", tags=["workspaces"])
@@ -27,6 +33,7 @@ logger = logging.getLogger(__name__)
 
 
 MAX_PLUGIN_ARCHIVE_SIZE_BYTES = 50 * 1024 * 1024  # 50MB
+MCP_CONFIG_FILENAME = ".mcp.json"
 
 
 def sanitize_filename(filename: str) -> str:
@@ -130,6 +137,36 @@ def _import_skill_archive(extract_root: Path, plugins_root: Path, workspace: Wor
         manifest_path.write_text(json.dumps(manifest_data, indent=2), encoding="utf-8")
 
     return plugin_name, dest
+
+
+def _load_mcp_entries(config_path: Path) -> Dict[str, Any]:
+    if not config_path.exists():
+        return {}
+
+    try:
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Existing .mcp.json is invalid JSON")
+
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=".mcp.json must contain an object")
+
+    _validate_mcp_entries(data)
+    return data
+
+
+def _validate_mcp_entries(entries: Dict[str, Any]) -> None:
+    if not isinstance(entries, dict):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="MCP config must be a JSON object")
+
+    for key, value in entries.items():
+        if not isinstance(key, str):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="MCP entry keys must be strings")
+        if not isinstance(value, dict):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"MCP entry '{key}' must be an object with server configuration",
+            )
 
 
 @router.post("/", response_model=WorkspaceRead, status_code=status.HTTP_201_CREATED)
@@ -497,6 +534,54 @@ def delete_plugin(
 
     if dest.exists() and dest.is_dir():
         shutil.rmtree(dest)
+
+
+def _get_mcp_config_path(workspace: Workspace) -> Path:
+    config_path = Path(workspace.directory_path) / MCP_CONFIG_FILENAME
+    return _ensure_within_workspace(workspace, config_path)
+
+
+@router.get("/{workspace_id}/mcp", response_model=WorkspaceMCPConfig)
+def get_mcp_config(
+    workspace_id: UUID,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> WorkspaceMCPConfig:
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    config_path = _get_mcp_config_path(workspace)
+    exists = config_path.exists()
+    entries = _load_mcp_entries(config_path)
+    return WorkspaceMCPConfig(path=str(config_path), entries=entries, exists=exists)
+
+
+@router.post("/{workspace_id}/mcp", response_model=WorkspaceMCPConfig)
+def upsert_mcp_config(
+    workspace_id: UUID,
+    payload: WorkspaceMCPConfigUpdate,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> WorkspaceMCPConfig:
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    config_path = _get_mcp_config_path(workspace)
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+
+    _validate_mcp_entries(payload.entries)
+
+    if payload.mode == "merge" and config_path.exists():
+        existing = _load_mcp_entries(config_path)
+        merged = {**existing, **payload.entries}
+    else:
+        merged = payload.entries
+
+    config_path.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
+
+    return WorkspaceMCPConfig(path=str(config_path), entries=merged, exists=True)
 
 
 

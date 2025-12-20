@@ -5,6 +5,9 @@ import { api } from '../../api/client.js';
 
 const WorkspacePluginsPanel = ({ workspaceId }) => {
   const [isDragging, setIsDragging] = useState(false);
+  const [mcpSnippet, setMcpSnippet] = useState('');
+  const [mcpMode, setMcpMode] = useState('merge');
+  const [mcpError, setMcpError] = useState(null);
   const fileInputRef = useRef(null);
   const queryClient = useQueryClient();
 
@@ -15,6 +18,18 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
     queryKey: ['workspace-plugins', workspaceId],
     queryFn: async () => {
       const { data } = await api.listPlugins(workspaceId);
+      return data;
+    },
+    enabled: Boolean(workspaceId),
+  });
+
+  const {
+    data: mcpConfig,
+    isLoading: isMcpLoading,
+  } = useQuery({
+    queryKey: ['workspace-mcp', workspaceId],
+    queryFn: async () => {
+      const { data } = await api.getMcpConfig(workspaceId);
       return data;
     },
     enabled: Boolean(workspaceId),
@@ -31,6 +46,15 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
     mutationFn: (pluginName) => api.deletePlugin(workspaceId, pluginName),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['workspace-plugins', workspaceId] });
+    },
+  });
+
+  const upsertMcpMutation = useMutation({
+    mutationFn: ({ entries, mode }) => api.upsertMcpConfig(workspaceId, { entries, mode }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['workspace-mcp', workspaceId] });
+      setMcpSnippet('');
+      setMcpError(null);
     },
   });
 
@@ -69,6 +93,26 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
       .filter((file) => file.name.toLowerCase().endsWith('.zip'))
       .forEach((file) => uploadMutation.mutate(file));
   };
+
+  const handleMcpSubmit = (event) => {
+    event.preventDefault();
+    if (!mcpSnippet.trim()) {
+      setMcpError('Paste a JSON snippet before saving.');
+      return;
+    }
+    try {
+      const parsed = JSON.parse(mcpSnippet);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('MCP config must be a JSON object.');
+      }
+      setMcpError(null);
+      upsertMcpMutation.mutate({ entries: parsed, mode: mcpMode });
+    } catch (error) {
+      setMcpError(error.message || 'Invalid JSON.');
+    }
+  };
+
+  const mcpEntries = Object.entries(mcpConfig?.entries || {});
 
   if (!workspaceId) {
     return null;
@@ -175,6 +219,79 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
                 })}
               </ul>
             )}
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-slate-800 bg-slate-950/40">
+          <div className="border-b border-slate-800 px-3 py-2">
+            <h3 className="text-xs font-semibold text-slate-300">Core MCP Servers</h3>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              Paste your <code className="rounded bg-slate-900/60 px-1">.mcp.json</code> snippet to connect MCP servers
+              (e.g. n8n, Notion, custom APIs). New servers load on the next chat reconnect.
+            </p>
+          </div>
+          <div className="divide-y divide-slate-900">
+            <div className="max-h-32 overflow-y-auto px-3 py-3 text-xs">
+              {isMcpLoading ? (
+                <div className="text-slate-500">Loading MCP config…</div>
+              ) : mcpEntries.length === 0 ? (
+                <div className="text-slate-500">No MCP servers configured yet.</div>
+              ) : (
+                <ul className="space-y-2">
+                  {mcpEntries.map(([name, config]) => (
+                    <li key={name} className="rounded border border-slate-800/60 bg-slate-950/80 p-2">
+                      <div className="text-slate-200">{name}</div>
+                      <div className="mt-0.5 text-[11px] text-slate-500">
+                        {config.url || config.command || 'Custom server configuration'}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <form className="space-y-3 px-3 py-3" onSubmit={handleMcpSubmit}>
+              <textarea
+                value={mcpSnippet}
+                onChange={(event) => setMcpSnippet(event.target.value)}
+                placeholder='{"n8n-mcp": { "url": "https://api.n8n-mcp.com", "headers": { "Authorization": "Bearer nmcp_xxx" } }}'
+                className="h-32 w-full rounded-md border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:border-sky-500 focus:outline-none"
+                spellCheck={false}
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                <div className="flex items-center gap-3">
+                  <label className="inline-flex items-center gap-1">
+                    <input
+                      type="radio"
+                      name="mcp-mode"
+                      value="merge"
+                      checked={mcpMode === 'merge'}
+                      onChange={() => setMcpMode('merge')}
+                      className="rounded border-slate-700 bg-slate-900 text-sky-500 focus:ring-sky-500"
+                    />
+                    Merge
+                  </label>
+                  <label className="inline-flex items-center gap-1">
+                    <input
+                      type="radio"
+                      name="mcp-mode"
+                      value="replace"
+                      checked={mcpMode === 'replace'}
+                      onChange={() => setMcpMode('replace')}
+                      className="rounded border-slate-700 bg-slate-900 text-sky-500 focus:ring-sky-500"
+                    />
+                    Replace
+                  </label>
+                </div>
+                <button
+                  type="submit"
+                  disabled={upsertMcpMutation.isPending}
+                  className="rounded bg-sky-600 px-3 py-1 text-xs font-semibold text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {upsertMcpMutation.isPending ? 'Saving…' : 'Save MCP config'}
+                </button>
+              </div>
+              {mcpError ? <p className="text-[11px] text-red-400">{mcpError}</p> : null}
+            </form>
           </div>
         </div>
       </div>
