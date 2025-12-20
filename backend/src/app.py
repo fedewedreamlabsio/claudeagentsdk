@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 
 from claudeagentsdk.clerk import verify_clerk_token
 from claudeagentsdk.config import get_settings, runtime_warnings
+from claudeagentsdk.crypto import decrypt_secret
 from claudeagentsdk.db import get_session, init_db
 from claudeagentsdk.models import (
     APIProvider,
@@ -45,17 +46,23 @@ from claudeagentsdk.models import (
     Workspace,
     WorkspaceSession,
 )
+from claudeagentsdk.plugins import discover_plugins
 from claudeagentsdk.routers import auth as auth_router
 from claudeagentsdk.routers import files as files_router
 from claudeagentsdk.routers import sessions as sessions_router
 from claudeagentsdk.routers import workspaces as workspaces_router
-from claudeagentsdk.plugins import discover_plugins
-from claudeagentsdk.crypto import decrypt_secret
 
 
 logger = logging.getLogger(__name__)
 
 settings = get_settings()
+
+
+def _normalize_origin(origin: str) -> str:
+    value = origin.strip()
+    if value.endswith("/") and len(value) > len("https://"):
+        value = value.rstrip("/")
+    return value
 
 
 def _resolve_user_api_key(session: Session, user: User) -> Tuple[Optional[Dict[str, str]], Optional[str]]:
@@ -114,9 +121,9 @@ default_origins = {
 configured_origins = os.getenv("ALLOWED_ORIGINS") or os.getenv("FRONTEND_URL", "")
 if configured_origins:
     for origin in configured_origins.split(","):
-        origin = origin.strip()
-        if origin:
-            default_origins.add(origin)
+        cleaned = _normalize_origin(origin)
+        if cleaned:
+            default_origins.add(cleaned)
 
 allow_origins = list(default_origins)
 

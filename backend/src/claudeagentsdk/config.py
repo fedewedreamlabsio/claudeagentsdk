@@ -76,7 +76,14 @@ class Settings(BaseSettings):
         raw = self.extra_cors_origins_raw
         if not raw:
             return []
-        return [item.strip() for item in raw.split(",") if item.strip()]
+        origins: List[str] = []
+        for entry in raw.split(","):
+            cleaned = entry.strip()
+            if cleaned.endswith("/") and len(cleaned) > len("https://"):
+                cleaned = cleaned.rstrip("/")
+            if cleaned:
+                origins.append(cleaned)
+        return origins
 
     @model_validator(mode="after")
     def _validate_workspace(self) -> "Settings":
