@@ -133,6 +133,9 @@ def test_upload_skill_zip_converted_to_plugin():
         body = upload_resp.json()
         assert body["plugin_name"] == "my-skill"
         assert body["manifest"]["name"] == "my-skill"
+        skills_manifest = body["manifest"].get("skills") or []
+        assert skills_manifest, "Skill manifest entry should be present"
+        assert skills_manifest[0]["path"] == "skills/my-skill/SKILL.md"
 
         list_resp = client.get(f"/api/workspaces/{workspace_id}/plugins", headers=headers)
         assert list_resp.status_code == 200, list_resp.text

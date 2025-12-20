@@ -80,13 +80,13 @@ def _import_skill_archive(extract_root: Path, plugins_root: Path, workspace: Wor
     # Ensure there is a SKILL.md (or skills.md) somewhere under the
     # exported folder so we don't accidentally treat arbitrary zips as
     # plugins.
-    has_skill_file = False
+    skill_file_rel: Path | None = None
     for path in skill_root.rglob("*"):
         if path.is_file() and path.name.lower() in {"skill.md", "skills.md"}:
-            has_skill_file = True
+            skill_file_rel = path.relative_to(skill_root)
             break
 
-    if not has_skill_file:
+    if skill_file_rel is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="No skill definition found in archive",
@@ -99,9 +99,11 @@ def _import_skill_archive(extract_root: Path, plugins_root: Path, workspace: Wor
     if dest.exists():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Plugin already installed")
 
+    dest.mkdir(parents=True, exist_ok=False)
+
     skill_name = skill_root.name
     skill_dest = dest / "skills" / skill_name
-    skill_dest.parent.mkdir(parents=True, exist_ok=True)
+    skill_dest.mkdir(parents=True, exist_ok=True)
 
     # Move everything from the exported skill folder into the
     # skills/<skill_name>/ directory.
@@ -118,6 +120,12 @@ def _import_skill_archive(extract_root: Path, plugins_root: Path, workspace: Wor
             "name": plugin_name,
             "version": "0.1.0",
             "description": f"Imported skill '{skill_name}' from Claude export",
+            "skills": [
+                {
+                    "name": skill_name,
+                    "path": str(Path("skills") / skill_name / skill_file_rel).replace("\\", "/"),
+                }
+            ],
         }
         manifest_path.write_text(json.dumps(manifest_data, indent=2), encoding="utf-8")
 
