@@ -299,6 +299,7 @@ Be concise and helpful in your responses.""",
         continue_conversation=is_resuming_session,
         resume=resume_session_id,
         plugins=plugins_config or None,
+        include_partial_messages=True,  # Enable token-by-token streaming
         env=environment,
     )
 
