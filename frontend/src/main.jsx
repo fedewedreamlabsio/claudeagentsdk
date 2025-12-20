@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import ReactDOM from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router-dom';
@@ -25,9 +25,15 @@ if (!PUBLISHABLE_KEY) {
 const ClerkAuthBridge = ({ children }) => {
   const { getToken, isLoaded, isSignedIn } = useAuth();
 
+  // Use ref to avoid stale closure - provider reads current values
+  const authStateRef = useRef({ isLoaded, isSignedIn, getToken });
+  authStateRef.current = { isLoaded, isSignedIn, getToken };
+
   // Configure axios auth before rendering the app so initial React Query
-  // requests don't race the useEffect.
-  configureClientAuth(() => {
+  // requests don't race the useEffect. Provider reads from ref to get
+  // current values instead of stale closure values.
+  configureClientAuth(async () => {
+    const { isLoaded, isSignedIn, getToken } = authStateRef.current;
     if (!isLoaded || !isSignedIn) {
       return null;
     }
