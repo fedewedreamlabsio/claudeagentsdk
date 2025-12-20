@@ -23,8 +23,16 @@ vi.mock('../api/client.js', () => ({
   buildWebSocketUrl: apiMocks.buildWebSocketUrl,
 }));
 
+const getTokenMock = vi.fn().mockResolvedValue('test-token');
+
+vi.mock('@clerk/clerk-react', () => ({
+  useAuth: () => ({
+    getToken: getTokenMock,
+    isSignedIn: true,
+  }),
+}));
+
 import { useWorkspaceSession } from './useWorkspaceSession.js';
-import useAuthStore from '../store/useAuthStore.js';
 import useWorkspaceSessionStore from '../store/useWorkspaceSessionStore.js';
 
 class MockWebSocket {
@@ -67,8 +75,8 @@ describe('useWorkspaceSession', () => {
     MockWebSocket.instances = [];
     originalWebSocket = global.WebSocket;
     global.WebSocket = MockWebSocket;
-    useAuthStore.setState({ token: 'test-token', user: null, hydrated: true });
     apiMocks.getSessionDetail.mockClear();
+    getTokenMock.mockClear();
     act(() => {
       useWorkspaceSessionStore.getState().reset();
     });
@@ -77,7 +85,6 @@ describe('useWorkspaceSession', () => {
   afterEach(() => {
     cleanup();
     global.WebSocket = originalWebSocket;
-    useAuthStore.getState().logout();
     act(() => {
       useWorkspaceSessionStore.getState().reset();
     });
@@ -94,6 +101,10 @@ describe('useWorkspaceSession', () => {
 
     await act(async () => {
       render(<Probe workspaceId="workspace-1" sessionId="session-1" />);
+    });
+
+    await waitFor(() => {
+      expect(getTokenMock).toHaveBeenCalled();
     });
 
     await act(async () => {

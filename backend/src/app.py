@@ -31,6 +31,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security.utils import get_authorization_scheme_param
 from sqlalchemy.orm import Session
 
+from claudeagentsdk.clerk import verify_clerk_token
 from claudeagentsdk.config import get_settings, runtime_warnings
 from claudeagentsdk.db import get_session, init_db
 from claudeagentsdk.models import Message, MessageRole, SessionStatus, ToolEvent, User, Workspace, WorkspaceSession
@@ -38,7 +39,6 @@ from claudeagentsdk.routers import auth as auth_router
 from claudeagentsdk.routers import files as files_router
 from claudeagentsdk.routers import sessions as sessions_router
 from claudeagentsdk.routers import workspaces as workspaces_router
-from claudeagentsdk.security import decode_access_token
 from claudeagentsdk.plugins import discover_plugins
 
 
@@ -320,24 +320,25 @@ def _authenticate_token(token: Optional[str], session: Session) -> User:
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing token")
 
-    try:
-        payload = decode_access_token(token)
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    identity = verify_clerk_token(token)
 
-    user_id = payload.get("sub")
-    if not user_id:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    user = session.query(User).filter(User.clerk_user_id == identity.user_id).first()
+    if user:
+        return user
 
-    try:
-        target_id = UUID(str(user_id))
-    except (ValueError, TypeError):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    email = (identity.email or f"{identity.user_id}@clerk.local").lower()
+    existing = session.query(User).filter(User.email == email).first()
+    if existing:
+        existing.clerk_user_id = identity.user_id
+        session.add(existing)
+        session.commit()
+        session.refresh(existing)
+        return existing
 
-    user = session.get(User, target_id)
-    if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
-
+    user = User(email=email, clerk_user_id=identity.user_id, hashed_password="")
+    session.add(user)
+    session.commit()
+    session.refresh(user)
     return user
 
 

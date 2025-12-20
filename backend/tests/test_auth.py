@@ -3,6 +3,7 @@ import pathlib
 
 os.environ.setdefault("DATABASE_URL", "sqlite:///./test_app.db")
 os.environ.setdefault("JWT_SECRET_KEY", "super-secret")
+os.environ.setdefault("CLERK_TEST_MODE", "true")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -20,41 +21,18 @@ def get_client():
     return TestClient(app)
 
 
-def authenticate(client, email="tester@example.com", password="password123"):
-    register_response = client.post(
-        "/api/auth/register",
-        json={"email": email, "password": password},
-    )
-    assert register_response.status_code in {201, 400}, register_response.text
-    response = client.post(
-        "/api/auth/login",
-        json={"email": email, "password": password},
-    )
-    assert response.status_code == 200, response.text
-    token = response.json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}
+def auth_headers(identifier="tester@example.com"):
+    return {"Authorization": f"Bearer test-user:{identifier}"}
 
 
-def test_register_and_login_flow():
+def test_profile_and_workspace_flow():
     with get_client() as client:
-        response = client.post(
-            "/api/auth/register",
-            json={"email": "tester@example.com", "password": "password123"},
-        )
-        assert response.status_code == 201, response.text
-        assert response.json()["email"] == "tester@example.com"
+        headers = auth_headers()
 
-        response = client.post(
-            "/api/auth/login",
-            json={"email": "tester@example.com", "password": "password123"},
-        )
-        assert response.status_code == 200, response.text
-        token = response.json()["access_token"]
-        assert token
+        profile_resp = client.get("/api/auth/profile", headers=headers)
+        assert profile_resp.status_code == 200
+        assert profile_resp.json()["email"] == "tester@example.com"
 
-        headers = {"Authorization": f"Bearer {token}"}
-
-        # Create a workspace for this user
         ws_response = client.post(
             "/api/workspaces",
             json={"name": "Test Workspace", "description": "Auth flow workspace"},
@@ -63,24 +41,21 @@ def test_register_and_login_flow():
         assert ws_response.status_code == 201, ws_response.text
         workspace_id = ws_response.json()["id"]
 
-        # Create a session attached to that workspace
-        response = client.post(
+        session_resp = client.post(
             "/api/sessions",
             json={"title": "Test Session", "workspace_id": workspace_id},
             headers=headers,
         )
-        assert response.status_code == 201, response.text
-        session_id = response.json()["id"]
+        assert session_resp.status_code == 201, session_resp.text
+        session_id = session_resp.json()["id"]
 
-        response = client.get("/api/sessions", headers=headers)
-        assert response.status_code == 200
-        assert any(row["id"] == session_id for row in response.json())
+        list_resp = client.get("/api/sessions", headers=headers)
+        assert list_resp.status_code == 200
+        assert any(item["id"] == session_id for item in list_resp.json())
 
-        # Legacy file tree endpoint should still be accessible
-        response = client.get("/api/files/tree", headers=headers)
-        assert response.status_code == 200
-        tree = response.json()
-        assert tree["is_dir"] is True
+        tree_resp = client.get("/api/files/tree", headers=headers)
+        assert tree_resp.status_code == 200
+        assert tree_resp.json()["is_dir"] is True
 
 
 def test_requires_authentication():
@@ -94,37 +69,9 @@ def test_requires_authentication():
             assert "401" in str(exc) or "403" in str(exc)
 
 
-def test_duplicate_registration_rejected():
-    with get_client() as client:
-        first = client.post(
-            "/api/auth/register",
-            json={"email": "duplicate@example.com", "password": "password123"},
-        )
-        assert first.status_code == 201, first.text
-
-        duplicate = client.post(
-            "/api/auth/register",
-            json={"email": "duplicate@example.com", "password": "password123"},
-        )
-        assert duplicate.status_code == 400
-        assert duplicate.json()["detail"] == "Email already registered"
-
-
-def test_login_rejects_invalid_credentials():
-    with get_client() as client:
-        authenticate(client, email="invalid@example.com")
-
-        response = client.post(
-            "/api/auth/login",
-            json={"email": "invalid@example.com", "password": "wrong-password"},
-        )
-        assert response.status_code == 401
-        assert response.json()["detail"] == "Incorrect email or password"
-
-
 def test_file_content_prevents_escape():
     with get_client() as client:
-        headers = authenticate(client, email="files@example.com")
+        headers = auth_headers("files@example.com")
 
         response = client.get(
             "/api/files/content",

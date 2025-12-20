@@ -1,6 +1,5 @@
 import io
 import os
-import pathlib
 import zipfile
 
 import pytest
@@ -8,6 +7,7 @@ from fastapi.testclient import TestClient
 
 os.environ.setdefault("DATABASE_URL", "sqlite:///./test_app.db")
 os.environ.setdefault("JWT_SECRET_KEY", "super-secret")
+os.environ.setdefault("CLERK_TEST_MODE", "true")
 
 from app import app  # noqa: E402
 
@@ -16,19 +16,8 @@ def get_client():
     return TestClient(app)
 
 
-def authenticate(client, email="plugins@example.com", password="password123"):
-    register_response = client.post(
-        "/api/auth/register",
-        json={"email": email, "password": password},
-    )
-    assert register_response.status_code in {201, 400}, register_response.text
-    response = client.post(
-        "/api/auth/login",
-        json={"email": email, "password": password},
-    )
-    assert response.status_code == 200, response.text
-    token = response.json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}
+def auth_headers(email="plugins@example.com"):
+    return {"Authorization": f"Bearer test-user:{email}"}
 
 
 def _build_plugin_zip() -> bytes:
@@ -64,7 +53,7 @@ def test_upload_list_delete_plugin(path_variant):
     content = _build_plugin_zip()
 
     with get_client() as client:
-        headers = authenticate(client)
+        headers = auth_headers()
 
         # Create workspace
         ws_resp = client.post(
@@ -114,7 +103,7 @@ def test_upload_skill_zip_converted_to_plugin():
     content = _build_skill_zip()
 
     with get_client() as client:
-        headers = authenticate(client, email="skills@example.com")
+        headers = auth_headers(email="skills@example.com")
 
         ws_resp = client.post(
             "/api/workspaces",

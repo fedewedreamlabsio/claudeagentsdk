@@ -7,20 +7,11 @@ from pydantic import BaseModel, EmailStr
 from .models import MessageRole, SessionStatus
 
 
-class UserCreate(BaseModel):
-    email: EmailStr
-    password: str
-
-
 class UserRead(BaseModel):
     id: UUID
     email: EmailStr
     created_at: datetime
-
-
-class TokenResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
+    clerk_user_id: Optional[str] = None
 
 
 class SessionCreate(BaseModel):

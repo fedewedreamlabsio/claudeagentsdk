@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { useAuth } from '@clerk/clerk-react';
 
 import { api, buildWebSocketUrl } from '../api/client.js';
-import useAuthStore from '../store/useAuthStore.js';
 import useWorkspaceSessionStore from '../store/useWorkspaceSessionStore.js';
 
 const convertMessage = (message) => ({
@@ -39,7 +39,7 @@ const normalizeOptions = (input) => {
 export const useWorkspaceSession = (options) => {
   const { workspaceId, sessionId: providedSessionId } = normalizeOptions(options);
 
-  const token = useAuthStore((state) => state.token);
+  const { getToken, isSignedIn } = useAuth();
   const sessionMap = useWorkspaceSessionStore((state) => state.sessionMap);
   const persistSessionId = useWorkspaceSessionStore((state) => state.setSessionId);
   const clearPersistedSessionId = useWorkspaceSessionStore((state) => state.clearSessionId);
@@ -95,7 +95,7 @@ export const useWorkspaceSession = (options) => {
   }, [currentSessionId]);
 
   useEffect(() => {
-    if (!token || !currentSessionId) {
+    if (!isSignedIn || !currentSessionId) {
       return undefined;
     }
 
@@ -129,152 +129,172 @@ export const useWorkspaceSession = (options) => {
     return () => {
       cancelled = true;
     };
-  }, [currentSessionId, token, clearPersistedSessionId]);
+  }, [currentSessionId, isSignedIn, clearPersistedSessionId]);
 
   useEffect(() => {
-    if (!workspaceId || !token || !sessionsHydrated) {
+    if (!workspaceId || !sessionsHydrated || !isSignedIn) {
       return undefined;
     }
 
-    const resumeIdForConnection = resumeSessionIdRef.current;
-    const url = buildWebSocketUrl(workspaceId, token, resumeIdForConnection || undefined);
-    const ws = new WebSocket(url);
-    wsRef.current = ws;
-    setConnectionStatus((status) => (status === 'ready' ? status : 'connecting'));
+    let cancelled = false;
+    let ws;
 
-    ws.addEventListener('open', () => {
-      setConnectionStatus('connected');
-    });
-
-    ws.addEventListener('close', () => {
-      setConnectionStatus('disconnected');
-      wsRef.current = null;
-      setIsProcessing(false);
-    });
-
-    ws.addEventListener('error', () => {
-      setConnectionStatus('error');
-    });
-
-    ws.addEventListener('message', (event) => {
+    const connect = async () => {
       try {
-        const data = JSON.parse(event.data);
-        switch (data.type) {
-          case 'ready': {
-            setConnectionStatus('connected');
-            if (data.session_id) {
-              setCurrentSessionId((prev) => {
-                if (data.session_id !== prev) {
-                  const activeWorkspaceId = workspaceIdRef.current;
-                  if (activeWorkspaceId) {
-                    persistSessionId(activeWorkspaceId, data.session_id);
-                  }
+        const token = await getToken();
+        if (!token || cancelled) {
+          return;
+        }
+
+        const resumeIdForConnection = resumeSessionIdRef.current;
+        const url = buildWebSocketUrl(workspaceId, token, resumeIdForConnection || undefined);
+        ws = new WebSocket(url);
+        wsRef.current = ws;
+        setConnectionStatus((status) => (status === 'ready' ? status : 'connecting'));
+
+        ws.addEventListener('open', () => {
+          setConnectionStatus('connected');
+        });
+
+        ws.addEventListener('close', () => {
+          setConnectionStatus('disconnected');
+          wsRef.current = null;
+          setIsProcessing(false);
+        });
+
+        ws.addEventListener('error', () => {
+          setConnectionStatus('error');
+        });
+
+        ws.addEventListener('message', (event) => {
+          try {
+            const data = JSON.parse(event.data);
+            switch (data.type) {
+              case 'ready': {
+                setConnectionStatus('connected');
+                if (data.session_id) {
+                  setCurrentSessionId((prev) => {
+                    if (data.session_id !== prev) {
+                      const activeWorkspaceId = workspaceIdRef.current;
+                      if (activeWorkspaceId) {
+                        persistSessionId(activeWorkspaceId, data.session_id);
+                      }
+                    }
+                    return data.session_id;
+                  });
                 }
-                return data.session_id;
-              });
-            }
-            break;
-          }
-          case 'text':
-            setIsProcessing(true);
-            setConnectionStatus('streaming');
-            setMessages((prev) => {
-              if (!prev.length || prev[prev.length - 1].role !== 'assistant' || !prev[prev.length - 1].streaming) {
-                return [
+                break;
+              }
+              case 'text':
+                setIsProcessing(true);
+                setConnectionStatus('streaming');
+                setMessages((prev) => {
+                  if (!prev.length || prev[prev.length - 1].role !== 'assistant' || !prev[prev.length - 1].streaming) {
+                    return [
+                      ...prev,
+                      {
+                        id: `assistant-stream-${Date.now()}`,
+                        role: 'assistant',
+                        content: data.content,
+                        createdAt: new Date().toISOString(),
+                        streaming: true,
+                      },
+                    ];
+                  }
+                  const updated = [...prev];
+                  updated[updated.length - 1] = {
+                    ...updated[updated.length - 1],
+                    content: `${updated[updated.length - 1].content}${data.content}`,
+                  };
+                  return updated;
+                });
+                break;
+              case 'tool_event':
+                setToolEvents((prev) => {
+                  const existing = prev.find((eventItem) => eventItem.id === data.event_id);
+                  if (existing) {
+                    return prev.map((eventItem) =>
+                      eventItem.id === data.event_id
+                        ? {
+                            ...eventItem,
+                            status: data.status || eventItem.status,
+                            input: data.tool_input ?? eventItem.input,
+                          }
+                        : eventItem,
+                    );
+                  }
+                  return [
+                    ...prev,
+                    {
+                      id: data.event_id,
+                      toolName: data.tool_name,
+                      status: data.status || 'running',
+                      createdAt: new Date().toISOString(),
+                      input: data.tool_input,
+                      output: null,
+                    },
+                  ];
+                });
+                break;
+              case 'complete':
+                setIsProcessing(false);
+                setConnectionStatus('connected');
+                setTotalCostUsd(data.cost_usd || 0);
+                setMessages((prev) =>
+                  prev.map((message, index) =>
+                    index === prev.length - 1 && message.role === 'assistant'
+                      ? { ...message, streaming: false }
+                      : message,
+                  ),
+                );
+                setToolEvents((prev) =>
+                  prev.map((eventItem) =>
+                    eventItem.status === 'running'
+                      ? {
+                          ...eventItem,
+                          status: 'completed',
+                        }
+                      : eventItem,
+                  ),
+                );
+                break;
+              case 'error':
+                setIsProcessing(false);
+                setConnectionStatus('error');
+                setMessages((prev) => [
                   ...prev,
                   {
-                    id: `assistant-stream-${Date.now()}`,
-                    role: 'assistant',
-                    content: data.content,
+                    id: `error-${Date.now()}`,
+                    role: 'system',
+                    content: data.message || 'Unknown error occurred.',
                     createdAt: new Date().toISOString(),
-                    streaming: true,
+                    streaming: false,
                   },
-                ];
-              }
-              const updated = [...prev];
-              updated[updated.length - 1] = {
-                ...updated[updated.length - 1],
-                content: `${updated[updated.length - 1].content}${data.content}`,
-              };
-              return updated;
-            });
-            break;
-          case 'tool_event':
-            setToolEvents((prev) => {
-              const existing = prev.find((eventItem) => eventItem.id === data.event_id);
-              if (existing) {
-                return prev.map((eventItem) =>
-                  eventItem.id === data.event_id
-                    ? {
-                        ...eventItem,
-                        status: data.status || eventItem.status,
-                        input: data.tool_input ?? eventItem.input,
-                      }
-                    : eventItem,
-                );
-              }
-              return [
-                ...prev,
-                {
-                  id: data.event_id,
-                  toolName: data.tool_name,
-                  status: data.status || 'running',
-                  createdAt: new Date().toISOString(),
-                  input: data.tool_input,
-                  output: null,
-                },
-              ];
-            });
-            break;
-          case 'complete':
-            setIsProcessing(false);
-            setConnectionStatus('connected');
-            setTotalCostUsd(data.cost_usd || 0);
-            setMessages((prev) =>
-              prev.map((message, index) =>
-                index === prev.length - 1 && message.role === 'assistant'
-                  ? { ...message, streaming: false }
-                  : message,
-              ),
-            );
-            setToolEvents((prev) =>
-              prev.map((eventItem) =>
-                eventItem.status === 'running'
-                  ? {
-                      ...eventItem,
-                      status: 'completed',
-                    }
-                  : eventItem,
-              ),
-            );
-            break;
-          case 'error':
-            setIsProcessing(false);
-            setConnectionStatus('error');
-            setMessages((prev) => [
-              ...prev,
-              {
-                id: `error-${Date.now()}`,
-                role: 'system',
-                content: data.message || 'Unknown error occurred.',
-                createdAt: new Date().toISOString(),
-                streaming: false,
-              },
-            ]);
-            break;
-          default:
-            break;
-        }
-      } catch (error) {
-        console.error('Failed to parse websocket message', error);
+                ]);
+                break;
+              default:
+                break;
+            }
+          } catch (error) {
+            console.error('Failed to parse websocket message', error);
+          }
+        });
+      } catch (err) {
+        console.error('Failed to establish websocket connection', err);
+        setConnectionStatus('error');
       }
-    });
+    };
+
+    connect();
 
     return () => {
-      ws.close(1000, 'switching session');
+      cancelled = true;
+      if (ws) {
+        ws.close(1000, 'switching session');
+      }
       wsRef.current = null;
     };
-  }, [workspaceId, token, persistSessionId, clearPersistedSessionId, sessionsHydrated]);
+  }, [workspaceId, persistSessionId, clearPersistedSessionId, sessionsHydrated, getToken, isSignedIn]);
 
   const sendMessage = (content) => {
     const trimmed = content.trim();

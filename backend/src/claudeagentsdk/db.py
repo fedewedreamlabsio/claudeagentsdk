@@ -23,6 +23,7 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 def init_db() -> None:
     SQLModel.metadata.create_all(engine)
     _ensure_workspace_session_workspace_column()
+    _ensure_user_clerk_column()
 
 
 def _ensure_workspace_session_workspace_column() -> None:
@@ -42,6 +43,23 @@ def _ensure_workspace_session_workspace_column() -> None:
 
     with engine.begin() as connection:
         connection.execute(text(f"ALTER TABLE workspace_sessions ADD COLUMN workspace_id {column_type}"))
+
+
+def _ensure_user_clerk_column() -> None:
+    inspector = inspect(engine)
+
+    try:
+        columns = {column["name"] for column in inspector.get_columns("users")}
+    except Exception:
+        return
+
+    if "clerk_user_id" in columns:
+        return
+
+    column_type = "TEXT"
+    with engine.begin() as connection:
+        connection.execute(text(f"ALTER TABLE users ADD COLUMN clerk_user_id {column_type}"))
+        connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_clerk_user_id ON users (clerk_user_id)"))
 
 
 def get_session() -> Generator:

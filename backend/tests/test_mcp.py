@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 os.environ.setdefault("DATABASE_URL", "sqlite:///./test_app.db")
 os.environ.setdefault("JWT_SECRET_KEY", "super-secret")
+os.environ.setdefault("CLERK_TEST_MODE", "true")
 
 from app import app  # noqa: E402
 from claudeagentsdk.config import get_settings  # noqa: E402
@@ -15,26 +16,15 @@ def get_client():
     return TestClient(app)
 
 
-def authenticate(client, email="mcp@example.com", password="password123"):
-    register_response = client.post(
-        "/api/auth/register",
-        json={"email": email, "password": password},
-    )
-    assert register_response.status_code in {201, 400}, register_response.text
-    response = client.post(
-        "/api/auth/login",
-        json={"email": email, "password": password},
-    )
-    assert response.status_code == 200, response.text
-    token = response.json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}
+def auth_headers(email="mcp@example.com"):
+    return {"Authorization": f"Bearer test-user:{email}"}
 
 
 def test_mcp_config_flow():
     settings = get_settings()
 
     with get_client() as client:
-        headers = authenticate(client)
+        headers = auth_headers()
 
         ws_resp = client.post(
             "/api/workspaces",
@@ -107,7 +97,7 @@ def test_mcp_config_flow():
 
 def test_invalid_mcp_entry_rejected():
     with get_client() as client:
-        headers = authenticate(client, email="invalid-mcp@example.com")
+        headers = auth_headers(email="invalid-mcp@example.com")
         ws_resp = client.post(
             "/api/workspaces",
             json={"name": "Invalid MCP"},

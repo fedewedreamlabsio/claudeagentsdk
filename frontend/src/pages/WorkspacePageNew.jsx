@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { useClerk, useUser } from '@clerk/clerk-react';
 
 import { api } from '../api/client.js';
 import { useWorkspaceSession } from '../hooks/useWorkspaceSession.js';
-import useAuthStore from '../store/useAuthStore.js';
 import ChatPanel from '../components/workspace/ChatPanel.jsx';
 import Composer from '../components/workspace/Composer.jsx';
 import FileUpload from '../components/workspace/FileUpload.jsx';
@@ -15,9 +15,14 @@ import WorkspacePluginsPanel from '../components/workspace/WorkspacePluginsPanel
 
 const WorkspacePageNew = () => {
   const navigate = useNavigate();
-  const user = useAuthStore((state) => state.user);
-  const logout = useAuthStore((state) => state.logout);
-  const token = useAuthStore((state) => state.token);
+  const { user } = useUser();
+  const { signOut } = useClerk();
+  const userEmail =
+    user?.primaryEmailAddress?.emailAddress ||
+    user?.emailAddresses?.[0]?.emailAddress ||
+    user?.username ||
+    user?.id ||
+    null;
 
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(null);
 
@@ -30,7 +35,7 @@ const WorkspacePageNew = () => {
       const { data } = await api.getWorkspace(selectedWorkspaceId);
       return data;
     },
-    enabled: Boolean(selectedWorkspaceId && token),
+    enabled: Boolean(selectedWorkspaceId),
   });
 
   const {
@@ -50,7 +55,12 @@ const WorkspacePageNew = () => {
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
-      <TopBar connectionStatus={connectionStatus} totalCostUsd={totalCostUsd || 0} user={user} onLogout={logout} />
+      <TopBar
+        connectionStatus={connectionStatus}
+        totalCostUsd={totalCostUsd || 0}
+        userEmail={userEmail}
+        onLogout={() => signOut()}
+      />
 
       <div className="flex flex-1 overflow-hidden">
         {/* Left Sidebar - Workspace Selector */}

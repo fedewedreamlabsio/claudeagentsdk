@@ -1,7 +1,5 @@
 import axios from 'axios';
 
-import useAuthStore from '../store/useAuthStore.js';
-
 const apiBase = import.meta.env.VITE_API_URL || (typeof __API_URL__ !== 'undefined' ? __API_URL__ : 'http://localhost:8000');
 
 // DEBUG: Log the API URL to console (remove after debugging)
@@ -17,10 +15,18 @@ const client = axios.create({
   withCredentials: false,
 });
 
-client.interceptors.request.use((config) => {
-  const token = useAuthStore.getState().token;
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
+let authTokenProvider = null;
+
+export const configureClientAuth = (provider) => {
+  authTokenProvider = provider;
+};
+
+client.interceptors.request.use(async (config) => {
+  if (authTokenProvider) {
+    const token = await authTokenProvider();
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
   }
   return config;
 });
@@ -37,11 +43,6 @@ export const buildWebSocketUrl = (workspaceId, token, sessionId) => {
 };
 
 export const api = {
-  // Auth
-  register: (payload) => client.post('/api/auth/register', payload),
-  login: (payload) => client.post('/api/auth/login', payload),
-  me: () => client.get('/api/auth/me'),
-
   // Workspaces
   listWorkspaces: () => client.get('/api/workspaces'),
   createWorkspace: (payload) => client.post('/api/workspaces', payload),

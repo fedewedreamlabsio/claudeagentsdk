@@ -28,7 +28,7 @@ const prettyStatus = (status) => {
   }
 };
 
-const TopBar = ({ connectionStatus, totalCostUsd, user, onLogout }) => (
+const TopBar = ({ connectionStatus, totalCostUsd, userEmail, onLogout }) => (
   <header className="flex items-center justify-between gap-6 border-b border-slate-800 bg-slate-900/60 px-6 py-4 backdrop-blur">
     <div>
       <h1 className="text-lg font-semibold text-slate-100">Claude Agent Workspace</h1>
@@ -49,10 +49,10 @@ const TopBar = ({ connectionStatus, totalCostUsd, user, onLogout }) => (
         <span className="font-semibold text-sky-300">${totalCostUsd.toFixed(4)}</span>
       </div>
 
-      {user && (
+      {userEmail && (
         <div className="flex items-center gap-3">
           <div className="flex flex-col text-right">
-            <span className="text-sm font-medium text-slate-200">{user.email}</span>
+            <span className="text-sm font-medium text-slate-200">{userEmail}</span>
             <span className="text-xs text-slate-500">Authenticated</span>
           </div>
           <button

@@ -21,7 +21,8 @@ class User(TimestampMixin, table=True):
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     email: str = Field(unique=True, index=True)
-    hashed_password: str
+    hashed_password: str = Field(default="", nullable=False)
+    clerk_user_id: Optional[str] = Field(default=None, unique=True, index=True)
 
     workspaces: List["Workspace"] = Relationship(back_populates="owner")
     sessions: List["WorkspaceSession"] = Relationship(back_populates="user")
