@@ -341,6 +341,10 @@ Be concise and helpful in your responses.""",
         "workspace_name": workspace.name
     })
 
+    # Load conversation history to provide context on first message
+    conversation_history = _load_conversation_history(session, workspace_session)
+    is_first_message = True
+
     try:
         while True:
             payload = await websocket.receive_json()
@@ -350,8 +354,17 @@ Be concise and helpful in your responses.""",
 
             _store_message(session, workspace_session, MessageRole.USER, message_text)
 
+            # On first message of this connection, prepend conversation history
+            # so Claude has context from previous messages
+            if is_first_message and conversation_history:
+                message_with_context = f"{conversation_history}\n\nUser: {message_text}"
+                is_first_message = False
+            else:
+                message_with_context = message_text
+                is_first_message = False
+
             session_identifier = str(workspace_session.id)
-            await client.query(message_text, session_id=session_identifier)
+            await client.query(message_with_context, session_id=session_identifier)
 
             assistant_chunks: List[str] = []
             async for msg in client.receive_response():
@@ -439,6 +452,38 @@ def _authenticate_token(token: Optional[str], session: Session) -> User:
     session.commit()
     session.refresh(user)
     return user
+
+
+def _load_conversation_history(session: Session, workspace_session: WorkspaceSession, max_messages: int = 20) -> str:
+    """Load recent conversation history and format it as context for Claude.
+    
+    Returns a formatted string with the conversation history that can be
+    prepended to the first message to give Claude context about the prior
+    conversation.
+    """
+    messages = (
+        session.query(Message)
+        .filter(Message.session_id == workspace_session.id)
+        .order_by(Message.created_at.desc())
+        .limit(max_messages)
+        .all()
+    )
+    
+    if not messages:
+        return ""
+    
+    # Reverse to get chronological order
+    messages = list(reversed(messages))
+    
+    history_parts = ["[Previous conversation history:]"]
+    for msg in messages:
+        role_label = "User" if msg.role == MessageRole.USER else "Assistant"
+        # Truncate very long messages to avoid token limits
+        content = msg.content[:2000] + "..." if len(msg.content) > 2000 else msg.content
+        history_parts.append(f"{role_label}: {content}")
+    
+    history_parts.append("[End of history. Continue the conversation:]")
+    return "\n\n".join(history_parts)
 
 
 def _store_message(session: Session, workspace_session: WorkspaceSession, role: MessageRole, content: str) -> None:
