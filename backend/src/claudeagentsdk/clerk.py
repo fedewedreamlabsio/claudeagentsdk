@@ -4,8 +4,9 @@ from dataclasses import dataclass
 from typing import Optional
 
 import httpx
+from clerk_backend_api import Clerk
+from clerk_backend_api.security import AuthenticateRequestOptions
 from fastapi import HTTPException, status
-from jose import JWTError, jwt
 
 from .config import get_settings
 
@@ -20,39 +21,13 @@ class ClerkIdentity:
     session_id: Optional[str]
 
 
-def _verify_remote_session(token: str) -> dict:
-    if not settings.clerk_secret_key:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Clerk secret key not configured")
-
-    base_url = settings.clerk_api_base_url.rstrip("/")
-    url = f"{base_url}/v1/sessions/verify"
-    headers = {"Authorization": f"Bearer {settings.clerk_secret_key}"}
-
-    try:
-        response = httpx.post(url, json={"token": token}, headers=headers, timeout=5.0)
-    except httpx.HTTPError as exc:  # pragma: no cover - network failure
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Failed to contact Clerk") from exc
-
-    if response.status_code != 200:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Clerk session token")
-
-    return response.json()
-
-
-def _claims_from_token(token: str) -> dict:
-    try:
-        return jwt.get_unverified_claims(token)
-    except JWTError as exc:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Clerk token") from exc
-
-
 def _verify_test_token(token: str) -> ClerkIdentity:
     # Expected format: "test-user:<user_id>:<email>" or "test-user:<email>"
     prefix = "test-user:"
     if not token.startswith(prefix):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid test token")
 
-    remainder = token[len(prefix) :]
+    remainder = token[len(prefix):]
     parts = remainder.split(":", 1)
     if len(parts) == 1:
         user_id = remainder
@@ -73,17 +48,36 @@ def verify_clerk_token(token: str) -> ClerkIdentity:
     if settings.clerk_test_mode:
         return _verify_test_token(token)
 
-    session_payload = _verify_remote_session(token)
-    claims = _claims_from_token(token)
+    if not settings.clerk_secret_key:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Clerk secret key not configured")
 
-    user_id = session_payload.get("user_id") or claims.get("sub")
+    # Use official Clerk SDK to verify the token
+    sdk = Clerk(bearer_auth=settings.clerk_secret_key)
+
+    # Build a mock httpx request with the token in Authorization header
+    mock_request = httpx.Request("GET", "http://localhost", headers={"Authorization": f"Bearer {token}"})
+
+    try:
+        request_state = sdk.authenticate_request(
+            mock_request,
+            AuthenticateRequestOptions()
+        )
+    except Exception as exc:  # pragma: no cover - SDK errors
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Failed to verify token with Clerk") from exc
+
+    if not request_state.is_signed_in:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=request_state.reason or "Invalid Clerk session token"
+        )
+
+    payload = request_state.payload or {}
+    user_id = payload.get("sub", "")
     if not user_id:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Clerk token missing user id")
 
-    email = claims.get("email") or claims.get("email_address")
-
     return ClerkIdentity(
         user_id=user_id,
-        email=email,
-        session_id=session_payload.get("id") or claims.get("sid"),
+        email=payload.get("email"),
+        session_id=payload.get("sid"),
     )
