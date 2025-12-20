@@ -400,6 +400,9 @@ def list_plugins(
     return items
 
 
+ALLOWED_PLUGIN_EXTENSIONS = {".zip", ".skill"}
+
+
 @router.post("/{workspace_id}/plugins/upload", status_code=status.HTTP_201_CREATED)
 async def upload_plugin(
     workspace_id: UUID,
@@ -407,19 +410,26 @@ async def upload_plugin(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """Upload a zipped Agent SDK plugin for a workspace.
+    """Upload an Agent SDK plugin or skill for a workspace.
 
-    The uploaded archive must contain exactly one plugin root directory
-    with a ``.claude-plugin/plugin.json`` manifest, as created by
-    Claude Desktop/Code.
+    Accepts .zip or .skill files. The archive must contain either:
+    - A plugin with a ``.claude-plugin/plugin.json`` manifest
+    - A skill folder with a ``SKILL.md`` file (will be auto-wrapped as a plugin)
     """
 
     workspace = session.get(Workspace, workspace_id)
     if not workspace or workspace.owner_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
 
-    if not file.filename or not file.filename.lower().endswith(".zip"):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only .zip archives are supported")
+    if not file.filename:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Filename is required")
+
+    file_ext = Path(file.filename).suffix.lower()
+    if file_ext not in ALLOWED_PLUGIN_EXTENSIONS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Only {', '.join(ALLOWED_PLUGIN_EXTENSIONS)} files are supported"
+        )
 
     plugins_root = get_workspace_plugins_root(workspace)
     _ensure_within_workspace(workspace, plugins_root)
@@ -503,7 +513,7 @@ async def upload_plugin(
     except HTTPException:
         raise
     except zipfile.BadZipFile:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid ZIP archive")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid archive (file is not a valid ZIP)")
     except Exception as exc:  # pragma: no cover - unexpected failure
         logger.exception("Failed to upload plugin for workspace %s", workspace_id)
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to process plugin archive") from exc
