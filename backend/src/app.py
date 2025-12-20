@@ -268,8 +268,11 @@ async def websocket_endpoint(
 
     await websocket.accept()
 
-    is_resuming_session = requested_uuid is not None and workspace_session.id == requested_uuid
-    resume_session_id = str(workspace_session.id) if is_resuming_session else None
+    # NOTE: We manage session history in our database, not Claude CLI's internal storage.
+    # Claude CLI's resume feature uses its own session IDs which don't match ours.
+    # Setting these to False/None to avoid "No conversation found" errors.
+    is_resuming_session = False
+    resume_session_id = None
 
     # Discover any locally installed plugins for this workspace
     plugin_roots = discover_plugins(workspace)
