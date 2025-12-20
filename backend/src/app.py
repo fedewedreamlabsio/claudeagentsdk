@@ -268,11 +268,12 @@ async def websocket_endpoint(
 
     await websocket.accept()
 
-    # NOTE: We manage session history in our database, not Claude CLI's internal storage.
-    # Claude CLI's resume feature uses its own session IDs which don't match ours.
-    # Setting these to False/None to avoid "No conversation found" errors.
-    is_resuming_session = False
-    resume_session_id = None
+    # Check if there's existing conversation history for this session.
+    # If so, use --continue flag to resume the most recent Claude session
+    # for this workspace directory. Claude stores sessions per-directory in ~/.claude/projects/
+    existing_messages = session.query(Message).filter(Message.session_id == workspace_session.id).count()
+    is_resuming_session = existing_messages > 0
+    resume_session_id = None  # Using --continue instead of --resume <id>
 
     # Discover any locally installed plugins for this workspace
     plugin_roots = discover_plugins(workspace)
@@ -341,8 +342,11 @@ Be concise and helpful in your responses.""",
         "workspace_name": workspace.name
     })
 
-    # Load conversation history to provide context on first message
-    conversation_history = _load_conversation_history(session, workspace_session)
+    # Load conversation history as fallback context for first message.
+    # Even with Claude's native session resumption (--continue flag), we prepend
+    # history on the first message as a fallback in case the Claude session
+    # was lost (e.g., container restart before volume sync).
+    conversation_history = _load_conversation_history(session, workspace_session) if is_resuming_session else ""
     is_first_message = True
 
     try:

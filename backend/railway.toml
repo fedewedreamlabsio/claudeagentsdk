@@ -2,4 +2,6 @@
 builder = "nixpacks"
 
 [deploy]
-startCommand = "python -m uvicorn src.app:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'"
+# Create symlink for Claude session persistence: ~/.claude -> /data/workspaces/.claude
+# This ensures Claude sessions are stored in the mounted volume and persist across restarts
+startCommand = "mkdir -p /data/workspaces/.claude && ln -sf /data/workspaces/.claude /root/.claude && python -m uvicorn src.app:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'"
