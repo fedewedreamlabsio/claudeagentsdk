@@ -26,6 +26,23 @@ class User(TimestampMixin, table=True):
 
     workspaces: List["Workspace"] = Relationship(back_populates="owner")
     sessions: List["WorkspaceSession"] = Relationship(back_populates="user")
+    api_keys: List["UserAPIKey"] = Relationship(back_populates="user", sa_relationship_kwargs={"cascade": "all, delete-orphan"})
+
+
+class APIProvider(str, Enum):
+    ANTHROPIC = "anthropic"
+
+
+class UserAPIKey(TimestampMixin, table=True):
+    __tablename__ = "user_api_keys"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    user_id: UUID = Field(foreign_key="users.id", index=True)
+    provider: APIProvider = Field(default=APIProvider.ANTHROPIC)
+    encrypted_key: str = Field()
+    last_four: str = Field(max_length=8)
+
+    user: Optional[User] = Relationship(back_populates="api_keys")
 
 
 class Workspace(TimestampMixin, table=True):

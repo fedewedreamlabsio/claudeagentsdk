@@ -94,3 +94,15 @@ class WorkspaceMCPConfig(BaseModel):
 class WorkspaceMCPConfigUpdate(BaseModel):
     entries: Dict[str, Any]
     mode: Literal["merge", "replace"] = "merge"
+
+
+class UserAPIKeyRead(BaseModel):
+    provider: str
+    last_four: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class UserAPIKeyWrite(BaseModel):
+    provider: str
+    api_key: str

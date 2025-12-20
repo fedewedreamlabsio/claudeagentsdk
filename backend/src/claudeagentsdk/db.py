@@ -24,6 +24,7 @@ def init_db() -> None:
     SQLModel.metadata.create_all(engine)
     _ensure_workspace_session_workspace_column()
     _ensure_user_clerk_column()
+    _ensure_api_key_table()
 
 
 def _ensure_workspace_session_workspace_column() -> None:
@@ -60,6 +61,31 @@ def _ensure_user_clerk_column() -> None:
     with engine.begin() as connection:
         connection.execute(text(f"ALTER TABLE users ADD COLUMN clerk_user_id {column_type}"))
         connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_clerk_user_id ON users (clerk_user_id)"))
+
+
+def _ensure_api_key_table() -> None:
+    inspector = inspect(engine)
+
+    try:
+        inspector.get_columns("user_api_keys")
+    except Exception:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS user_api_keys (
+                        id TEXT PRIMARY KEY,
+                        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                        provider TEXT NOT NULL,
+                        encrypted_key TEXT NOT NULL,
+                        last_four TEXT NOT NULL,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    )
+                    """
+                )
+            )
+            connection.execute(text("CREATE INDEX IF NOT EXISTS ix_user_api_keys_user_id ON user_api_keys (user_id)"))
 
 
 def get_session() -> Generator:

@@ -3,6 +3,7 @@ import pathlib
 
 os.environ.setdefault("DATABASE_URL", "sqlite:///./test_app.db")
 os.environ.setdefault("JWT_SECRET_KEY", "super-secret")
+os.environ.setdefault("FERNET_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 os.environ.setdefault("CLERK_TEST_MODE", "true")
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -80,3 +81,36 @@ def test_file_content_prevents_escape():
         )
         assert response.status_code == 400
         assert response.json()["detail"] == "Invalid path"
+
+
+def test_api_key_crud():
+    with get_client() as client:
+        headers = auth_headers("api@example.com")
+
+        # Initially none
+        resp = client.get("/api/auth/api-key", headers=headers)
+        assert resp.status_code == 200
+        assert resp.json() is None
+
+        # Create key
+        resp = client.post(
+            "/api/auth/api-key",
+            json={"provider": "anthropic", "api_key": "sk-ant-placeholder-ABCD"},
+            headers=headers,
+        )
+        assert resp.status_code == 201
+        body = resp.json()
+        assert body["last_four"] == "ABCD"
+
+        # Fetch again
+        resp = client.get("/api/auth/api-key", headers=headers)
+        assert resp.status_code == 200
+        assert resp.json()["last_four"] == "ABCD"
+
+        # Delete
+        resp = client.delete("/api/auth/api-key", headers=headers)
+        assert resp.status_code == 204
+
+        resp = client.get("/api/auth/api-key", headers=headers)
+        assert resp.status_code == 200
+        assert resp.json() is None

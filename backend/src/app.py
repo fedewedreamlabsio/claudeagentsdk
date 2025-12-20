@@ -34,12 +34,23 @@ from sqlalchemy.orm import Session
 from claudeagentsdk.clerk import verify_clerk_token
 from claudeagentsdk.config import get_settings, runtime_warnings
 from claudeagentsdk.db import get_session, init_db
-from claudeagentsdk.models import Message, MessageRole, SessionStatus, ToolEvent, User, Workspace, WorkspaceSession
+from claudeagentsdk.models import (
+    APIProvider,
+    Message,
+    MessageRole,
+    SessionStatus,
+    ToolEvent,
+    User,
+    UserAPIKey,
+    Workspace,
+    WorkspaceSession,
+)
 from claudeagentsdk.routers import auth as auth_router
 from claudeagentsdk.routers import files as files_router
 from claudeagentsdk.routers import sessions as sessions_router
 from claudeagentsdk.routers import workspaces as workspaces_router
 from claudeagentsdk.plugins import discover_plugins
+from claudeagentsdk.crypto import decrypt_secret
 
 
 logger = logging.getLogger(__name__)
@@ -183,6 +194,19 @@ async def websocket_endpoint(
         for root in plugin_roots
     ]
 
+    environment = None
+    api_key_entry = (
+        session.query(UserAPIKey)
+        .filter(UserAPIKey.user_id == user.id, UserAPIKey.provider == APIProvider.ANTHROPIC)
+        .first()
+    )
+    if api_key_entry:
+        try:
+            user_api_key = decrypt_secret(api_key_entry.encrypted_key)
+            environment = {"ANTHROPIC_API_KEY": user_api_key}
+        except ValueError:
+            logger.warning("Failed to decrypt user API key for user %s", user.id)
+
     # Create Claude SDK client - working in workspace directory
     options = ClaudeAgentOptions(
         cli_path=settings.claude_cli_path,
@@ -200,6 +224,7 @@ Be concise and helpful in your responses.""",
         continue_conversation=is_resuming_session,
         resume=resume_session_id,
         plugins=plugins_config or None,
+        env=environment,
     )
 
     client = ClaudeSDKClient(options)

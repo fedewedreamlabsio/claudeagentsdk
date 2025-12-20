@@ -77,6 +77,11 @@ export const api = {
   getMcpConfig: (workspaceId) => client.get(`/api/workspaces/${workspaceId}/mcp`),
   upsertMcpConfig: (workspaceId, payload) => client.post(`/api/workspaces/${workspaceId}/mcp`, payload),
 
+  // User API key (BYOK)
+  getUserApiKey: () => client.get('/api/auth/api-key'),
+  saveUserApiKey: (payload) => client.post('/api/auth/api-key', payload),
+  deleteUserApiKey: () => client.delete('/api/auth/api-key'),
+
   // Sessions (kept for backward compatibility)
   listSessions: (workspaceId) => client.get('/api/sessions', {
     params: workspaceId ? { workspace_id: workspaceId } : undefined,

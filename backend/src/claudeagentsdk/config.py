@@ -2,6 +2,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import List
 
+import base64
+
 from pydantic import Field, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -19,6 +21,7 @@ class Settings(BaseSettings):
     clerk_secret_key: str | None = Field(default=None, alias="CLERK_SECRET_KEY")
     clerk_api_base_url: str = Field(default="https://api.clerk.com", alias="CLERK_API_BASE_URL")
     clerk_test_mode: bool = Field(default=False, alias="CLERK_TEST_MODE")
+    fernet_key: str = Field(..., alias="FERNET_KEY")
     permitted_static_extensions: List[str] = Field(
         default=[
             ".py",
@@ -52,6 +55,18 @@ class Settings(BaseSettings):
     def _ensure_secret_key(cls, value: str) -> str:
         if not value or value.strip() == "change-me":
             raise ValueError("JWT_SECRET_KEY must be provided and cannot use the default placeholder")
+        return value
+
+    @field_validator("fernet_key")
+    @classmethod
+    def _ensure_fernet_key(cls, value: str) -> str:
+        try:
+            decoded = base64.urlsafe_b64decode(value)
+        except Exception as exc:  # pragma: no cover - invalid base64
+            raise ValueError("FERNET_KEY must be a base64-encoded 32-byte key") from exc
+
+        if len(decoded) != 32:
+            raise ValueError("FERNET_KEY must decode to exactly 32 bytes")
         return value
 
     @model_validator(mode="after")
