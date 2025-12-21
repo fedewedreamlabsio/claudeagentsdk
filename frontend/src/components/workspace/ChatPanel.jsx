@@ -99,7 +99,7 @@ const MessageBubble = ({ message }) => {
   );
 };
 
-const ChatPanel = ({ messages, isProcessing }) => {
+const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect }) => {
   const containerRef = useRef(null);
 
   useEffect(() => {
@@ -121,6 +121,18 @@ const ChatPanel = ({ messages, isProcessing }) => {
           <h2 className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-400">Conversation</h2>
           <p className="text-xs text-slate-500">Live stream of your collaboration with Claude</p>
         </div>
+        {(connectionStatus === 'disconnected' || connectionStatus === 'error') && (
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-amber-300">Connection lost</span>
+            <button
+              type="button"
+              onClick={onReconnect}
+              className="rounded-md border border-amber-400/50 px-3 py-1 text-xs font-medium text-amber-100 transition hover:border-amber-300 hover:text-white"
+            >
+              Reconnect
+            </button>
+          </div>
+        )}
       </div>
       <div ref={containerRef} className="scrollbar-thin flex-1 space-y-4 overflow-y-auto px-6 py-6">
         {messages.length === 0 ? (
