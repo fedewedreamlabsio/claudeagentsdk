@@ -27,13 +27,13 @@ def run_command(title: str, cmd: list[str] | str, cwd: Path, *, use_shell: bool 
 
 
 def main() -> None:
-    python_executable = sys.executable or "python"
     is_windows = os.name == "nt"
 
     run_command(
         "Backend tests (pytest)",
-        [python_executable, "-m", "pytest"],
+        "poetry run pytest" if is_windows else ["poetry", "run", "pytest"],
         ROOT / "backend",
+        use_shell=is_windows,
     )
 
     frontend_cmd: list[str] | str

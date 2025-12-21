@@ -171,6 +171,10 @@ def _transform_mcp_config(mcp_data: dict) -> dict:
       - Legacy format: {"server-name": {...}}
 
     Returns processed servers dict with type fields added.
+
+    Note: We intentionally default URL-based servers to HTTP unless they explicitly
+    include an /sse path. n8n-mcp is forced to HTTP because their endpoint is not SSE.
+    Adjust or override in config if a server requires SSE.
     """
     # Support both formats: wrapped in "mcpServers" or direct server entries
     if "mcpServers" in mcp_data and isinstance(mcp_data["mcpServers"], dict):
