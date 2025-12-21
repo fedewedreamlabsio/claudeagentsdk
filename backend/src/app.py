@@ -328,6 +328,11 @@ async def websocket_endpoint(
                     mcp_servers_config = processed_servers
                     logger.info("Loading MCP config with %d servers for workspace %s: %s",
                                len(processed_servers), workspace_id, list(processed_servers.keys()))
+                    # Log full config (redact auth headers)
+                    for name, cfg in processed_servers.items():
+                        safe_cfg = {k: v for k, v in cfg.items() if k != "headers"}
+                        safe_cfg["headers"] = "REDACTED" if "headers" in cfg else None
+                        logger.info("  MCP server '%s' config: %s", name, safe_cfg)
         except (json.JSONDecodeError, IOError) as e:
             logger.warning("Failed to load MCP config from %s: %s", mcp_config_path, e)
 
@@ -336,6 +341,10 @@ async def websocket_endpoint(
     # MCP tools are named mcp__<server>__<tool>, e.g. mcp__n8n-mcp__execute_workflow
     def log_stderr(line: str):
         logger.info("[Claude CLI stderr] %s", line)
+
+    # Log what we're passing to SDK
+    logger.info("Creating ClaudeAgentOptions with mcp_servers=%s",
+                list(mcp_servers_config.keys()) if mcp_servers_config else None)
 
     options = ClaudeAgentOptions(
         cli_path=settings.claude_cli_path,
@@ -358,6 +367,7 @@ Be concise and helpful in your responses.""",
         disallowed_tools=[],   # Empty = don't block any tools
         env=environment,
         stderr=log_stderr,     # Capture CLI stderr for debugging
+        extra_args={"debug-to-stderr": None},  # Enable CLI debug output
     )
 
     client = ClaudeSDKClient(options)
