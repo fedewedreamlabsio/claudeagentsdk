@@ -352,36 +352,13 @@ async def websocket_endpoint(
             logger.warning("Failed to load MCP config from %s: %s", mcp_config_path, e)
 
     # Create Claude SDK client - working in workspace directory
-    # Explicitly pass empty allowed_tools and disallowed_tools to allow ALL tools including MCP
-    # MCP tools are named mcp__<server>__<tool>, e.g. mcp__n8n-mcp__execute_workflow
     def log_stderr(line: str):
         logger.info("[Claude CLI stderr] %s", line)
 
-    # Build allowed_tools list - include MCP server tools if configured
-    # MCP tools are named mcp__<server>__<tool>, allow entire server with mcp__<server>
-    allowed_tools_list = [
-        # Built-in Claude Code tools
-        "Read", "Write", "Edit", "MultiEdit", "Bash", "Grep", "Glob",
-        "WebSearch", "WebFetch", "TodoRead", "TodoWrite",
-        "Task", "Notebook", "LS",
-    ]
-
-    # Add MCP server tools explicitly
-    # MCP tools are named mcp__<server>__<tool>, e.g., mcp__n8n-mcp__tools_documentation
-    if mcp_servers_config:
-        for server_name in mcp_servers_config.keys():
-            # Add known n8n-mcp tools
-            if "n8n" in server_name.lower():
-                allowed_tools_list.extend([
-                    f"mcp__{server_name}__tools_documentation",
-                    f"mcp__{server_name}__execute_workflow",
-                    f"mcp__{server_name}__list_workflows",
-                ])
-            logger.info("Added MCP server '%s' tools to allowed_tools", server_name)
-
-    logger.info("Creating ClaudeAgentOptions with mcp_servers=%s, allowed_tools=%s",
-                list(mcp_servers_config.keys()) if mcp_servers_config else None,
-                allowed_tools_list)
+    # Don't restrict tools - allow all (including MCP tools)
+    # Passing allowed_tools=[] or not passing it means no --allowedTools flag = all tools allowed
+    logger.info("Creating ClaudeAgentOptions with mcp_servers=%s (allowing all tools)",
+                list(mcp_servers_config.keys()) if mcp_servers_config else None)
 
     options = ClaudeAgentOptions(
         cli_path=settings.claude_cli_path,
@@ -400,7 +377,7 @@ Be concise and helpful in your responses.""",
         plugins=plugins_config or None,
         include_partial_messages=True,  # Enable token-by-token streaming
         mcp_servers=mcp_servers_config,  # Load MCP servers from workspace .mcp.json
-        allowed_tools=allowed_tools_list,  # Explicitly allow tools including MCP
+        # Don't pass allowed_tools - allows ALL tools including MCP
         env=environment,
         stderr=log_stderr,     # Capture CLI stderr for debugging
     )
