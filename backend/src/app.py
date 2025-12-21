@@ -88,6 +88,19 @@ def _transform_mcp_config(mcp_data: dict) -> dict:
                     config["type"] = "sse"  # URL-based servers are SSE
                 elif "command" in config:
                     config["type"] = "stdio"  # Command-based servers are stdio
+
+            # For SSE servers, ensure URL has /sse path if not already present
+            # Many SSE MCP servers require the /sse endpoint specifically
+            if config.get("type") == "sse" and "url" in config:
+                url = config["url"]
+                if not url.endswith("/sse") and "/sse" not in url:
+                    # Log a warning - user might need to update their URL
+                    logger.warning(
+                        "MCP server '%s' URL does not contain '/sse' - "
+                        "SSE servers often require the /sse endpoint. URL: %s",
+                        name, url
+                    )
+
             processed_servers[name] = config
 
     return processed_servers
@@ -342,9 +355,36 @@ async def websocket_endpoint(
     def log_stderr(line: str):
         logger.info("[Claude CLI stderr] %s", line)
 
-    # Log what we're passing to SDK
-    logger.info("Creating ClaudeAgentOptions with mcp_servers=%s",
-                list(mcp_servers_config.keys()) if mcp_servers_config else None)
+    # Build allowed_tools list - include MCP server tools if configured
+    # MCP tools are named mcp__<server>__<tool>, allow entire server with mcp__<server>
+    allowed_tools_list = [
+        # Built-in Claude Code tools
+        "Read", "Write", "Edit", "MultiEdit", "Bash", "Grep", "Glob",
+        "WebSearch", "WebFetch", "TodoRead", "TodoWrite",
+        "Task", "Notebook", "LS",
+    ]
+
+    # Add MCP server tools
+    # MCP tools are named mcp__<server>__<tool>, e.g., mcp__n8n-mcp__tools_documentation
+    # We add common patterns - users can also specify exact tool names in their config
+    if mcp_servers_config:
+        for server_name in mcp_servers_config.keys():
+            # Try prefix pattern (may work in some CLI versions)
+            allowed_tools_list.append(f"mcp__{server_name}")
+            # Also add wildcard pattern
+            allowed_tools_list.append(f"mcp__{server_name}__*")
+            # Add common n8n-mcp tools explicitly
+            if "n8n" in server_name.lower():
+                allowed_tools_list.extend([
+                    f"mcp__{server_name}__tools_documentation",
+                    f"mcp__{server_name}__execute_workflow",
+                    f"mcp__{server_name}__list_workflows",
+                ])
+            logger.info("Added MCP server '%s' tools to allowed_tools", server_name)
+
+    logger.info("Creating ClaudeAgentOptions with mcp_servers=%s, allowed_tools=%s",
+                list(mcp_servers_config.keys()) if mcp_servers_config else None,
+                allowed_tools_list)
 
     options = ClaudeAgentOptions(
         cli_path=settings.claude_cli_path,
@@ -363,11 +403,9 @@ Be concise and helpful in your responses.""",
         plugins=plugins_config or None,
         include_partial_messages=True,  # Enable token-by-token streaming
         mcp_servers=mcp_servers_config,  # Load MCP servers from workspace .mcp.json
-        allowed_tools=[],      # Empty = allow all tools (including MCP tools)
-        disallowed_tools=[],   # Empty = don't block any tools
+        allowed_tools=allowed_tools_list,  # Explicitly allow tools including MCP
         env=environment,
         stderr=log_stderr,     # Capture CLI stderr for debugging
-        extra_args={"debug-to-stderr": None},  # Enable CLI debug output
     )
 
     client = ClaudeSDKClient(options)
