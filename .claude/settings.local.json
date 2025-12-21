@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -m pytest:*)",
+      "Bash(FERNET_KEY=\"test-fernet-key-1234567890123456\" python -m pytest:*)",
+      "Bash(python debug_mcp.py:*)",
+      "Bash(N8N_MCP_TOKEN=\"nmcp_69f888f67bc6bc2706bccf11921f43b4972abdc1fda236e47fc98d8c02fa0b96\" python:*)",
+      "Bash(ANTHROPIC_API_KEY=\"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\" N8N_MCP_TOKEN=\"nmcp_69f888f67bc6bc2706bccf11921f43b4972abdc1fda236e47fc98d8c02fa0b96\" python test_mcp_tools.py)",
+      "Bash(curl:*)",
+      "Bash(claude mcp:*)",
+      "Bash(ANTHROPIC_API_KEY=\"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\" N8N_MCP_TOKEN=\"nmcp_69f888f67bc6bc2706bccf11921f43b4972abdc1fda236e47fc98d8c02fa0b96\" python test_mcp_http.py)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(git push)"
+    ]
+  }
+}

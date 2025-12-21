@@ -85,21 +85,23 @@ def _transform_mcp_config(mcp_data: dict) -> dict:
             # Auto-detect server type if not specified
             if "type" not in config:
                 if "url" in config:
-                    config["type"] = "sse"  # URL-based servers are SSE
+                    url = config["url"]
+                    # n8n-mcp uses HTTP, not SSE
+                    if "n8n-mcp" in url or "n8n" in name.lower():
+                        config["type"] = "http"
+                    elif url.endswith("/sse") or "/sse" in url:
+                        config["type"] = "sse"
+                    else:
+                        # Default to HTTP for unknown URL-based servers
+                        # Most MCP servers use HTTP POST, SSE is less common
+                        config["type"] = "http"
+                        logger.info(
+                            "MCP server '%s' using default type 'http'. "
+                            "Set 'type' explicitly if this is wrong. URL: %s",
+                            name, url
+                        )
                 elif "command" in config:
                     config["type"] = "stdio"  # Command-based servers are stdio
-
-            # For SSE servers, ensure URL has /sse path if not already present
-            # Many SSE MCP servers require the /sse endpoint specifically
-            if config.get("type") == "sse" and "url" in config:
-                url = config["url"]
-                if not url.endswith("/sse") and "/sse" not in url:
-                    # Log a warning - user might need to update their URL
-                    logger.warning(
-                        "MCP server '%s' URL does not contain '/sse' - "
-                        "SSE servers often require the /sse endpoint. URL: %s",
-                        name, url
-                    )
 
             processed_servers[name] = config
 
@@ -364,16 +366,11 @@ async def websocket_endpoint(
         "Task", "Notebook", "LS",
     ]
 
-    # Add MCP server tools
+    # Add MCP server tools explicitly
     # MCP tools are named mcp__<server>__<tool>, e.g., mcp__n8n-mcp__tools_documentation
-    # We add common patterns - users can also specify exact tool names in their config
     if mcp_servers_config:
         for server_name in mcp_servers_config.keys():
-            # Try prefix pattern (may work in some CLI versions)
-            allowed_tools_list.append(f"mcp__{server_name}")
-            # Also add wildcard pattern
-            allowed_tools_list.append(f"mcp__{server_name}__*")
-            # Add common n8n-mcp tools explicitly
+            # Add known n8n-mcp tools
             if "n8n" in server_name.lower():
                 allowed_tools_list.extend([
                     f"mcp__{server_name}__tools_documentation",
