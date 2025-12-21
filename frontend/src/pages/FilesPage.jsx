@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import { Highlight, themes } from 'prism-react-renderer';
@@ -13,11 +13,7 @@ export default function FilesPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
-  useEffect(() => {
-    loadFiles();
-  }, [workspaceId]);
-
-  const loadFiles = async () => {
+  const loadFiles = useCallback(async () => {
     try {
       const response = await api.listWorkspaceFiles(workspaceId);
       setFiles(response.data);
@@ -25,7 +21,13 @@ export default function FilesPage() {
       console.error('Failed to load files:', err);
       setError('Failed to load files');
     }
-  };
+  }, [workspaceId]);
+
+  useEffect(() => {
+    if (workspaceId) {
+      loadFiles();
+    }
+  }, [workspaceId, loadFiles]);
 
   const handleFileClick = async (file) => {
     setSelectedFile(file);
@@ -118,28 +120,61 @@ export default function FilesPage() {
 
     // Render markdown files
     if (ext === 'md') {
+      const markdownComponents = {
+        code: ({ inline, className, children, ...props }) => {
+          if (inline) {
+            return (
+              <code
+                className="rounded bg-slate-950/60 px-1.5 py-0.5 text-[0.75rem] font-mono text-sky-300"
+                {...props}
+              >
+                {children}
+              </code>
+            );
+          }
+          return <MarkdownCodeBlock className={className}>{children}</MarkdownCodeBlock>;
+        },
+        h1: ({ children }) => <h1 className="mb-3 text-2xl font-semibold text-slate-100">{children}</h1>,
+        h2: ({ children }) => <h2 className="mb-2 text-xl font-semibold text-slate-100">{children}</h2>,
+        h3: ({ children }) => <h3 className="mb-2 text-lg font-semibold text-slate-100">{children}</h3>,
+        h4: ({ children }) => <h4 className="mb-2 text-base font-semibold text-slate-100">{children}</h4>,
+        p: ({ children }) => <p className="mb-4 leading-relaxed text-slate-200 last:mb-0">{children}</p>,
+        ul: ({ children }) => <ul className="mb-4 ml-5 list-disc space-y-2 text-slate-200">{children}</ul>,
+        ol: ({ children }) => <ol className="mb-4 ml-5 list-decimal space-y-2 text-slate-200">{children}</ol>,
+        li: ({ children }) => <li className="leading-relaxed text-slate-200">{children}</li>,
+        blockquote: ({ children }) => (
+          <blockquote className="mb-4 border-l-4 border-slate-700 pl-4 italic text-slate-300">{children}</blockquote>
+        ),
+        hr: () => <hr className="my-6 border-slate-800" />,
+        a: ({ children, href }) => (
+          <a
+            href={href}
+            className="font-medium text-sky-400 underline decoration-sky-500/60 underline-offset-2 hover:text-sky-300"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {children}
+          </a>
+        ),
+        table: ({ children }) => (
+          <div className="mb-6 overflow-x-auto rounded-lg border border-slate-800">
+            <table className="min-w-full divide-y divide-slate-800 text-sm text-slate-200">{children}</table>
+          </div>
+        ),
+        thead: ({ children }) => <thead className="bg-slate-900/80 text-slate-100">{children}</thead>,
+        th: ({ children }) => (
+          <th className="px-4 py-2 text-left font-semibold uppercase tracking-[0.08em] text-xs text-slate-300">
+            {children}
+          </th>
+        ),
+        tbody: ({ children }) => <tbody className="divide-y divide-slate-800">{children}</tbody>,
+        td: ({ children }) => <td className="px-4 py-2 align-top text-slate-200">{children}</td>,
+      };
+
       return (
-        <div className="h-full overflow-auto bg-slate-900">
-          <div className="prose prose-invert prose-sm max-w-none p-6">
-            <ReactMarkdown
-              components={{
-                code: ({ inline, className, children, ...props }) => {
-                  if (inline) {
-                    return (
-                      <code
-                        className="rounded bg-slate-950/60 px-1.5 py-0.5 text-[0.7rem] font-mono text-sky-300"
-                        {...props}
-                      >
-                        {children}
-                      </code>
-                    );
-                  }
-                  return <MarkdownCodeBlock className={className}>{children}</MarkdownCodeBlock>;
-                },
-              }}
-            >
-              {fileContent}
-            </ReactMarkdown>
+        <div className="h-full overflow-auto bg-slate-900 scrollbar-thin">
+          <div className="mx-auto max-w-5xl px-6 py-6">
+            <ReactMarkdown components={markdownComponents}>{fileContent}</ReactMarkdown>
           </div>
         </div>
       );
@@ -177,9 +212,9 @@ export default function FilesPage() {
   };
 
   return (
-    <div className="h-screen flex flex-col bg-gray-900">
+    <div className="flex h-screen flex-col bg-gray-900">
       {/* Header */}
-      <div className="bg-gray-800 border-b border-gray-700 px-6 py-4 flex items-center justify-between">
+      <div className="sticky top-0 z-20 flex items-center justify-between border-b border-gray-700 bg-gray-800/95 px-6 py-4 backdrop-blur">
         <div>
           <button
             onClick={() => navigate(`/workspace/${workspaceId}`)}

@@ -29,7 +29,7 @@ const prettyStatus = (status) => {
 };
 
 const TopBar = ({ connectionStatus, totalCostUsd, userEmail, onLogout }) => (
-  <header className="flex items-center justify-between gap-6 border-b border-slate-800 bg-slate-900/60 px-6 py-4 backdrop-blur">
+  <header className="sticky top-0 z-30 flex items-center justify-between gap-6 border-b border-slate-800 bg-slate-900/80 px-6 py-4 backdrop-blur">
     <div>
       <h1 className="text-lg font-semibold text-slate-100">Claude Agent Workspace</h1>
       <p className="text-sm text-slate-400">Agentic environment with live tooling feedback</p>

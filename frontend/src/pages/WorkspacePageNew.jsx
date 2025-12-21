@@ -79,9 +79,9 @@ const WorkspacePageNew = () => {
         onLogout={() => signOut()}
       />
 
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-1 min-h-0">
         {/* Left Sidebar - Workspace Selector */}
-        <div className="flex h-full w-72 flex-col border-r border-slate-800 bg-slate-900/40">
+        <div className="sticky top-[76px] flex h-[calc(100vh-76px)] w-72 flex-shrink-0 flex-col overflow-y-auto border-r border-slate-800 bg-slate-900/40">
           <WorkspaceSelector
             selectedWorkspaceId={selectedWorkspaceId}
             onSelect={handleSelectWorkspace}
@@ -97,7 +97,7 @@ const WorkspacePageNew = () => {
         </div>
 
         {/* Main Content Area */}
-        <main className="flex flex-1 flex-col gap-4 overflow-hidden p-6">
+        <main className="flex flex-1 min-h-0 flex-col gap-4 overflow-hidden p-6">
           {!selectedWorkspaceId ? (
             <div className="flex flex-1 items-center justify-center">
               <div className="text-center">
@@ -143,7 +143,9 @@ const WorkspacePageNew = () => {
                   View Files
                 </button>
               </div>
-              <ChatPanel messages={messages} isProcessing={isProcessing} />
+              <div className="flex-1 min-h-0">
+                <ChatPanel messages={messages} isProcessing={isProcessing} />
+              </div>
               <Composer
                 onSend={handleSendMessage}
                 disabled={
@@ -159,7 +161,7 @@ const WorkspacePageNew = () => {
 
         {/* Right Sidebar - Tool Timeline */}
         {selectedWorkspaceId && (
-          <aside className="flex w-80 flex-col gap-4 border-l border-slate-800 bg-slate-900/40 p-6">
+          <aside className="sticky top-[76px] flex h-[calc(100vh-76px)] w-80 flex-shrink-0 flex-col gap-4 overflow-y-auto border-l border-slate-800 bg-slate-900/40 p-6">
             <ToolTimeline events={toolEvents} />
             <WorkspacePluginsPanel workspaceId={selectedWorkspaceId} />
             <UserApiKeyPanel />
