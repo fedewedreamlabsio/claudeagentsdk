@@ -140,6 +140,14 @@ def _import_skill_archive(extract_root: Path, plugins_root: Path, workspace: Wor
 
 
 def _load_mcp_entries(config_path: Path) -> Dict[str, Any]:
+    """Load MCP server entries from config file.
+
+    Supports both formats:
+      - Official docs format: {"mcpServers": {"server-name": {...}}}
+      - Legacy format: {"server-name": {...}}
+
+    Returns the server entries dict (without the mcpServers wrapper).
+    """
     if not config_path.exists():
         return {}
 
@@ -151,8 +159,14 @@ def _load_mcp_entries(config_path: Path) -> Dict[str, Any]:
     if not isinstance(data, dict):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=".mcp.json must contain an object")
 
-    _validate_mcp_entries(data)
-    return data
+    # Support both formats: wrapped in "mcpServers" or direct server entries
+    if "mcpServers" in data and isinstance(data["mcpServers"], dict):
+        entries = data["mcpServers"]
+    else:
+        entries = data
+
+    _validate_mcp_entries(entries)
+    return entries
 
 
 def _validate_mcp_entries(entries: Dict[str, Any]) -> None:

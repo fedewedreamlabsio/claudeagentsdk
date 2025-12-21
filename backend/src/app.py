@@ -61,6 +61,37 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 
+def _transform_mcp_config(mcp_data: dict) -> dict:
+    """Transform MCP config, adding type field based on server configuration.
+
+    Supports both formats:
+      - Official docs format: {"mcpServers": {"server-name": {...}}}
+      - Legacy format: {"server-name": {...}}
+
+    Returns processed servers dict with type fields added.
+    """
+    # Support both formats: wrapped in "mcpServers" or direct server entries
+    if "mcpServers" in mcp_data and isinstance(mcp_data["mcpServers"], dict):
+        mcp_entries = mcp_data["mcpServers"]
+    else:
+        mcp_entries = mcp_data
+
+    processed_servers = {}
+    for name, config in mcp_entries.items():
+        if isinstance(config, dict):
+            # Make a copy to avoid mutating the original
+            config = dict(config)
+            # Auto-detect server type if not specified
+            if "type" not in config:
+                if "url" in config:
+                    config["type"] = "sse"  # URL-based servers are SSE
+                elif "command" in config:
+                    config["type"] = "stdio"  # Command-based servers are stdio
+            processed_servers[name] = config
+
+    return processed_servers
+
+
 def _normalize_origin(origin: str) -> str:
     value = origin.strip()
     if value.endswith("/") and len(value) > len("https://"):
@@ -284,38 +315,25 @@ async def websocket_endpoint(
     ]
 
     # Check for MCP server configuration in workspace
-    # Our .mcp.json stores servers directly, but Claude CLI expects {"mcpServers": {...}}
     mcp_servers_config = None
     mcp_config_path = Path(workspace.directory_path) / ".mcp.json"
     if mcp_config_path.exists():
         try:
             with open(mcp_config_path, "r", encoding="utf-8") as f:
-                mcp_entries = json.load(f)
-            if mcp_entries:
-                # Process each server entry to ensure proper type is set
-                processed_servers = {}
-                for name, config in mcp_entries.items():
-                    if isinstance(config, dict):
-                        # Auto-detect server type if not specified
-                        if "type" not in config:
-                            if "url" in config:
-                                config["type"] = "sse"  # URL-based servers are SSE
-                            elif "command" in config:
-                                config["type"] = "stdio"  # Command-based servers are stdio
-                        processed_servers[name] = config
-                
+                mcp_data = json.load(f)
+            if mcp_data:
+                processed_servers = _transform_mcp_config(mcp_data)
                 if processed_servers:
-                    # Pass servers directly - SDK will wrap in {"mcpServers": ...}
                     mcp_servers_config = processed_servers
-                    logger.info("Loading MCP config with %d servers for workspace %s: %s", 
+                    logger.info("Loading MCP config with %d servers for workspace %s: %s",
                                len(processed_servers), workspace_id, list(processed_servers.keys()))
         except (json.JSONDecodeError, IOError) as e:
             logger.warning("Failed to load MCP config from %s: %s", mcp_config_path, e)
 
     # Create Claude SDK client - working in workspace directory
+    # Note: We don't restrict allowed_tools so MCP tools (mcp__<server>__<tool>) are available
     options = ClaudeAgentOptions(
         cli_path=settings.claude_cli_path,
-        allowed_tools=["Read", "Write", "Edit", "Bash", "Grep", "Glob", "WebSearch", "WebFetch"],
         permission_mode="acceptEdits",
         max_turns=30,
         cwd=workspace.directory_path,  # 🎯 Key change - Claude works in workspace dir!
