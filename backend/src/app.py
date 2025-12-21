@@ -334,6 +334,9 @@ async def websocket_endpoint(
     # Create Claude SDK client - working in workspace directory
     # Explicitly pass empty allowed_tools and disallowed_tools to allow ALL tools including MCP
     # MCP tools are named mcp__<server>__<tool>, e.g. mcp__n8n-mcp__execute_workflow
+    def log_stderr(line: str):
+        logger.info("[Claude CLI stderr] %s", line)
+
     options = ClaudeAgentOptions(
         cli_path=settings.claude_cli_path,
         permission_mode="acceptEdits",
@@ -354,6 +357,7 @@ Be concise and helpful in your responses.""",
         allowed_tools=[],      # Empty = allow all tools (including MCP tools)
         disallowed_tools=[],   # Empty = don't block any tools
         env=environment,
+        stderr=log_stderr,     # Capture CLI stderr for debugging
     )
 
     client = ClaudeSDKClient(options)
@@ -370,8 +374,9 @@ Be concise and helpful in your responses.""",
     # Log MCP server connection status
     try:
         server_info = await client.get_server_info()
+        logger.info("Claude server_info type=%s, value=%s", type(server_info), server_info)
         if server_info:
-            logger.info("Claude server info for workspace %s: %s", workspace_id, server_info)
+            logger.info("server_info keys: %s", list(server_info.keys()) if isinstance(server_info, dict) else "not a dict")
             mcp_status = server_info.get("mcp_servers", [])
             if mcp_status:
                 for mcp in mcp_status:
@@ -389,9 +394,12 @@ Be concise and helpful in your responses.""",
                     else:
                         logger.info("MCP server '%s' connected successfully", name)
             elif mcp_servers_config:
-                logger.warning("MCP servers configured but none reported in server info")
+                logger.warning("MCP servers configured but none reported in server info. server_info=%s", server_info)
+        else:
+            logger.warning("server_info is None/empty, mcp_servers_config=%s",
+                          list(mcp_servers_config.keys()) if mcp_servers_config else None)
     except Exception as e:
-        logger.warning("Could not get server info: %s", e)
+        logger.exception("Could not get server info: %s", e)
 
     async with active_sessions_lock:
         previous_runtime = active_sessions.pop(workspace_session.id, None)
