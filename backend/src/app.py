@@ -305,7 +305,8 @@ async def websocket_endpoint(
                         processed_servers[name] = config
                 
                 if processed_servers:
-                    mcp_servers_config = {"mcpServers": processed_servers}
+                    # Pass servers directly - SDK will wrap in {"mcpServers": ...}
+                    mcp_servers_config = processed_servers
                     logger.info("Loading MCP config with %d servers for workspace %s: %s", 
                                len(processed_servers), workspace_id, list(processed_servers.keys()))
         except (json.JSONDecodeError, IOError) as e:
