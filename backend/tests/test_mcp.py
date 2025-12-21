@@ -1,8 +1,11 @@
 import json
 import os
 from pathlib import Path
+from contextlib import asynccontextmanager
 
-from fastapi.testclient import TestClient
+import pytest
+
+from httpx import ASGITransport, AsyncClient
 
 os.environ.setdefault("DATABASE_URL", "sqlite:///./test_app.db")
 os.environ.setdefault("JWT_SECRET_KEY", "super-secret")
@@ -13,21 +16,32 @@ from app import app, _transform_mcp_config  # noqa: E402
 from claudeagentsdk.config import get_settings  # noqa: E402
 
 
-def get_client():
-    return TestClient(app)
+pytestmark = pytest.mark.anyio
+
+
+@asynccontextmanager
+async def build_client():
+    transport = ASGITransport(app=app)
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(
+            transport=transport,
+            base_url="http://testserver",
+            follow_redirects=True,
+        ) as client:
+            yield client
 
 
 def auth_headers(email="mcp@example.com"):
     return {"Authorization": f"Bearer test-user:{email}"}
 
 
-def test_mcp_config_flow():
+async def test_mcp_config_flow():
     settings = get_settings()
 
-    with get_client() as client:
+    async with build_client() as client:
         headers = auth_headers()
 
-        ws_resp = client.post(
+        ws_resp = await client.post(
             "/api/workspaces",
             json={"name": "Workspace with MCP"},
             headers=headers,
@@ -35,7 +49,7 @@ def test_mcp_config_flow():
         assert ws_resp.status_code == 201, ws_resp.text
         workspace_id = ws_resp.json()["id"]
 
-        list_resp = client.get(f"/api/workspaces/{workspace_id}/mcp", headers=headers)
+        list_resp = await client.get(f"/api/workspaces/{workspace_id}/mcp", headers=headers)
         assert list_resp.status_code == 200, list_resp.text
         body = list_resp.json()
         assert body["entries"] == {}
@@ -49,7 +63,7 @@ def test_mcp_config_flow():
                 }
             }
         }
-        upsert_resp = client.post(
+        upsert_resp = await client.post(
             f"/api/workspaces/{workspace_id}/mcp",
             json=first_payload,
             headers=headers,
@@ -66,7 +80,7 @@ def test_mcp_config_flow():
             },
             "mode": "merge",
         }
-        merge_resp = client.post(
+        merge_resp = await client.post(
             f"/api/workspaces/{workspace_id}/mcp",
             json=second_payload,
             headers=headers,
@@ -81,7 +95,7 @@ def test_mcp_config_flow():
             },
             "mode": "replace",
         }
-        replace_resp = client.post(
+        replace_resp = await client.post(
             f"/api/workspaces/{workspace_id}/mcp",
             json=replace_payload,
             headers=headers,
@@ -96,10 +110,10 @@ def test_mcp_config_flow():
         assert saved == replace_payload["entries"]
 
 
-def test_invalid_mcp_entry_rejected():
-    with get_client() as client:
+async def test_invalid_mcp_entry_rejected():
+    async with build_client() as client:
         headers = auth_headers(email="invalid-mcp@example.com")
-        ws_resp = client.post(
+        ws_resp = await client.post(
             "/api/workspaces",
             json={"name": "Invalid MCP"},
             headers=headers,
@@ -108,20 +122,20 @@ def test_invalid_mcp_entry_rejected():
         workspace_id = ws_resp.json()["id"]
 
         bad_payload = {"entries": {"bad": "not-an-object"}}
-        resp = client.post(f"/api/workspaces/{workspace_id}/mcp", json=bad_payload, headers=headers)
+        resp = await client.post(f"/api/workspaces/{workspace_id}/mcp", json=bad_payload, headers=headers)
         assert resp.status_code == 400
         assert "must be an object" in resp.json()["detail"]
 
 
-def test_mcp_config_transformation():
+async def test_mcp_config_transformation():
     """Test that MCP config is properly transformed for Claude SDK."""
     settings = get_settings()
-    
-    with get_client() as client:
+ 
+    async with build_client() as client:
         headers = auth_headers(email="mcp-transform@example.com")
         
         # Create workspace
-        ws_resp = client.post(
+        ws_resp = await client.post(
             "/api/workspaces",
             json={"name": "MCP Transform Test"},
             headers=headers,
@@ -138,10 +152,9 @@ def test_mcp_config_transformation():
                 }
             }
         }
-        resp = client.post(f"/api/workspaces/{workspace_id}/mcp", json=sse_payload, headers=headers)
+        resp = await client.post(f"/api/workspaces/{workspace_id}/mcp", json=sse_payload, headers=headers)
         assert resp.status_code == 200
         
-        # Read the raw file and verify it's stored as-is
         workspace_dir = Path(settings.workspace_root) / workspace_id
         config_path = workspace_dir / ".mcp.json"
         assert config_path.exists()
@@ -149,15 +162,10 @@ def test_mcp_config_transformation():
         raw_config = json.loads(config_path.read_text(encoding="utf-8"))
         assert "n8n-mcp" in raw_config
         assert raw_config["n8n-mcp"]["url"] == "https://api.n8n-mcp.com"
-        # Type should NOT be in raw file (we add it at runtime)
         assert "type" not in raw_config["n8n-mcp"]
         
-        # Now test the transformation logic directly
-        from app import _transform_mcp_config
         transformed = _transform_mcp_config(raw_config)
-        
-        # After transformation, type should be added
-        assert transformed["n8n-mcp"]["type"] == "sse"
+        assert transformed["n8n-mcp"]["type"] == "http"
         assert transformed["n8n-mcp"]["url"] == "https://api.n8n-mcp.com"
 
 
@@ -192,7 +200,8 @@ def test_mcp_config_official_format():
     transformed = _transform_mcp_config(official_format)
 
     assert "n8n-mcp" in transformed
-    assert transformed["n8n-mcp"]["type"] == "sse"
+    # n8n defaults to HTTP because their endpoint is not SSE
+    assert transformed["n8n-mcp"]["type"] == "http"
     assert transformed["n8n-mcp"]["url"] == "https://api.n8n-mcp.com"
 
 
@@ -209,5 +218,6 @@ def test_mcp_config_legacy_format():
     transformed = _transform_mcp_config(legacy_format)
 
     assert "n8n-mcp" in transformed
-    assert transformed["n8n-mcp"]["type"] == "sse"
+    # n8n defaults to HTTP because their endpoint is not SSE
+    assert transformed["n8n-mcp"]["type"] == "http"
     assert transformed["n8n-mcp"]["url"] == "https://api.n8n-mcp.com"
