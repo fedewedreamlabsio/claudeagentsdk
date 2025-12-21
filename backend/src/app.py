@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from uuid import UUID
 
+import httpx
+
 from dotenv import load_dotenv
 
 # Load local dev .env file (Railway should use service variables, not repo .env).
@@ -60,6 +62,105 @@ from claudeagentsdk.routers import workspaces as workspaces_router
 logger = logging.getLogger(__name__)
 
 settings = get_settings()
+
+
+async def _fetch_mcp_tools(server_name: str, config: dict) -> List[str]:
+    """Fetch tool names from an HTTP MCP server.
+
+    Returns list of tool names in format mcp__<server>__<tool>.
+    """
+    if config.get("type") != "http":
+        return []
+
+    url = config.get("url")
+    headers = config.get("headers", {})
+    if not url:
+        return []
+
+    tools = []
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            # Initialize MCP session
+            init_resp = await client.post(
+                url,
+                headers={
+                    **headers,
+                    "Content-Type": "application/json",
+                    "Accept": "application/json, text/event-stream",
+                },
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": "2024-11-05",
+                        "capabilities": {},
+                        "clientInfo": {"name": "claudeagentsdk", "version": "1.0"}
+                    }
+                }
+            )
+
+            # Parse SSE-style response
+            init_text = init_resp.text
+            if "event: message" in init_text:
+                # Extract JSON from SSE format
+                for line in init_text.split("\n"):
+                    if line.startswith("data: "):
+                        init_data = json.loads(line[6:])
+                        break
+            else:
+                init_data = init_resp.json()
+
+            if "error" in init_data:
+                logger.warning("MCP init error for %s: %s", server_name, init_data["error"])
+                return []
+
+            # Get session ID from response header (MCP spec)
+            session_id = init_resp.headers.get("Mcp-Session-Id")
+
+            # List tools
+            list_headers = {
+                **headers,
+                "Content-Type": "application/json",
+                "Accept": "application/json, text/event-stream",
+            }
+            if session_id:
+                list_headers["Mcp-Session-Id"] = session_id
+
+            list_resp = await client.post(
+                url,
+                headers=list_headers,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/list",
+                    "params": {}
+                }
+            )
+
+            list_text = list_resp.text
+            if "event: message" in list_text:
+                for line in list_text.split("\n"):
+                    if line.startswith("data: "):
+                        list_data = json.loads(line[6:])
+                        break
+            else:
+                list_data = list_resp.json()
+
+            if "result" in list_data and "tools" in list_data["result"]:
+                for tool in list_data["result"]["tools"]:
+                    tool_name = tool.get("name")
+                    if tool_name:
+                        tools.append(f"mcp__{server_name}__{tool_name}")
+                logger.info("Fetched %d tools from MCP server '%s': %s",
+                           len(tools), server_name, tools[:5])  # Log first 5
+            else:
+                logger.warning("No tools in MCP response for %s: %s", server_name, list_data)
+
+    except Exception as e:
+        logger.warning("Failed to fetch MCP tools from %s: %s", server_name, e)
+
+    return tools
 
 
 def _transform_mcp_config(mcp_data: dict) -> dict:
@@ -355,10 +456,32 @@ async def websocket_endpoint(
     def log_stderr(line: str):
         logger.info("[Claude CLI stderr] %s", line)
 
-    # Don't restrict tools - allow all (including MCP tools)
-    # Passing allowed_tools=[] or not passing it means no --allowedTools flag = all tools allowed
-    logger.info("Creating ClaudeAgentOptions with mcp_servers=%s (allowing all tools)",
-                list(mcp_servers_config.keys()) if mcp_servers_config else None)
+    # Fetch MCP tools before connecting so we can add them to allowed_tools
+    # This is required because Claude CLI needs explicit tool allowlist
+    allowed_tools_list = [
+        # Built-in Claude Code tools
+        "Task", "TaskOutput", "Bash", "Glob", "Grep", "ExitPlanMode",
+        "Read", "Edit", "Write", "MultiEdit", "NotebookEdit",
+        "WebFetch", "TodoRead", "TodoWrite", "WebSearch",
+        "KillShell", "AskUserQuestion", "Skill", "EnterPlanMode", "LSP", "Notebook", "LS",
+    ]
+
+    # Pre-fetch MCP tool names from each server
+    if mcp_servers_config:
+        for server_name, server_config in mcp_servers_config.items():
+            try:
+                mcp_tools = await _fetch_mcp_tools(server_name, server_config)
+                if mcp_tools:
+                    allowed_tools_list.extend(mcp_tools)
+                    logger.info("Added %d MCP tools from '%s' to allowed_tools", len(mcp_tools), server_name)
+                else:
+                    logger.warning("No MCP tools fetched from '%s', agent may not be able to use them", server_name)
+            except Exception as e:
+                logger.warning("Failed to pre-fetch MCP tools from '%s': %s", server_name, e)
+
+    logger.info("Creating ClaudeAgentOptions with mcp_servers=%s, allowed_tools=%d tools",
+                list(mcp_servers_config.keys()) if mcp_servers_config else None,
+                len(allowed_tools_list))
 
     options = ClaudeAgentOptions(
         cli_path=settings.claude_cli_path,
@@ -377,7 +500,7 @@ Be concise and helpful in your responses.""",
         plugins=plugins_config or None,
         include_partial_messages=True,  # Enable token-by-token streaming
         mcp_servers=mcp_servers_config,  # Load MCP servers from workspace .mcp.json
-        # Don't pass allowed_tools - allows ALL tools including MCP
+        allowed_tools=allowed_tools_list,  # Explicitly allow built-in + MCP tools
         env=environment,
         stderr=log_stderr,     # Capture CLI stderr for debugging
     )
