@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import os
 import re
@@ -282,6 +283,34 @@ async def websocket_endpoint(
         for root in plugin_roots
     ]
 
+    # Check for MCP server configuration in workspace
+    # Our .mcp.json stores servers directly, but Claude CLI expects {"mcpServers": {...}}
+    mcp_servers_config = None
+    mcp_config_path = Path(workspace.directory_path) / ".mcp.json"
+    if mcp_config_path.exists():
+        try:
+            with open(mcp_config_path, "r", encoding="utf-8") as f:
+                mcp_entries = json.load(f)
+            if mcp_entries:
+                # Process each server entry to ensure proper type is set
+                processed_servers = {}
+                for name, config in mcp_entries.items():
+                    if isinstance(config, dict):
+                        # Auto-detect server type if not specified
+                        if "type" not in config:
+                            if "url" in config:
+                                config["type"] = "sse"  # URL-based servers are SSE
+                            elif "command" in config:
+                                config["type"] = "stdio"  # Command-based servers are stdio
+                        processed_servers[name] = config
+                
+                if processed_servers:
+                    mcp_servers_config = {"mcpServers": processed_servers}
+                    logger.info("Loading MCP config with %d servers for workspace %s: %s", 
+                               len(processed_servers), workspace_id, list(processed_servers.keys()))
+        except (json.JSONDecodeError, IOError) as e:
+            logger.warning("Failed to load MCP config from %s: %s", mcp_config_path, e)
+
     # Create Claude SDK client - working in workspace directory
     options = ClaudeAgentOptions(
         cli_path=settings.claude_cli_path,
@@ -300,6 +329,7 @@ Be concise and helpful in your responses.""",
         resume=resume_session_id,
         plugins=plugins_config or None,
         include_partial_messages=True,  # Enable token-by-token streaming
+        mcp_servers=mcp_servers_config,  # Load MCP servers from workspace .mcp.json
         env=environment,
     )
 
