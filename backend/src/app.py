@@ -26,6 +26,7 @@ from claude_agent_sdk import (
     ClaudeAgentOptions,
     ClaudeSDKClient,
     ResultMessage,
+    SystemMessage,
     TextBlock,
     ToolUseBlock,
 )
@@ -331,12 +332,13 @@ async def websocket_endpoint(
             logger.warning("Failed to load MCP config from %s: %s", mcp_config_path, e)
 
     # Create Claude SDK client - working in workspace directory
-    # Note: We don't restrict allowed_tools so MCP tools (mcp__<server>__<tool>) are available
+    # Explicitly pass empty allowed_tools and disallowed_tools to allow ALL tools including MCP
+    # MCP tools are named mcp__<server>__<tool>, e.g. mcp__n8n-mcp__execute_workflow
     options = ClaudeAgentOptions(
         cli_path=settings.claude_cli_path,
         permission_mode="acceptEdits",
         max_turns=30,
-        cwd=workspace.directory_path,  # 🎯 Key change - Claude works in workspace dir!
+        cwd=workspace.directory_path,
         system_prompt=f"""You are a helpful AI assistant with access to development tools.
 You are currently working in workspace: "{workspace.name}"
 Working directory: {workspace.directory_path}
@@ -349,6 +351,8 @@ Be concise and helpful in your responses.""",
         plugins=plugins_config or None,
         include_partial_messages=True,  # Enable token-by-token streaming
         mcp_servers=mcp_servers_config,  # Load MCP servers from workspace .mcp.json
+        allowed_tools=[],      # Empty = allow all tools (including MCP tools)
+        disallowed_tools=[],   # Empty = don't block any tools
         env=environment,
     )
 
@@ -362,6 +366,32 @@ Be concise and helpful in your responses.""",
         await websocket.send_json({"type": "error", "message": f"Failed to start Claude Code: {error_message}"})
         await websocket.close(code=status.WS_1011_INTERNAL_ERROR)
         return
+
+    # Log MCP server connection status
+    try:
+        server_info = await client.get_server_info()
+        if server_info:
+            logger.info("Claude server info for workspace %s: %s", workspace_id, server_info)
+            mcp_status = server_info.get("mcp_servers", [])
+            if mcp_status:
+                for mcp in mcp_status:
+                    status_str = mcp.get("status", "unknown")
+                    name = mcp.get("name", "unknown")
+                    error = mcp.get("error", "")
+                    if status_str != "connected":
+                        logger.warning("MCP server '%s' status: %s - %s", name, status_str, error)
+                        await websocket.send_json({
+                            "type": "mcp_status",
+                            "server": name,
+                            "status": status_str,
+                            "error": error
+                        })
+                    else:
+                        logger.info("MCP server '%s' connected successfully", name)
+            elif mcp_servers_config:
+                logger.warning("MCP servers configured but none reported in server info")
+    except Exception as e:
+        logger.warning("Could not get server info: %s", e)
 
     async with active_sessions_lock:
         previous_runtime = active_sessions.pop(workspace_session.id, None)
@@ -422,6 +452,13 @@ Be concise and helpful in your responses.""",
 
             assistant_chunks: List[str] = []
             async for msg in client.receive_response():
+                # Log SystemMessage for debugging MCP and other system events
+                if isinstance(msg, SystemMessage):
+                    logger.info("SystemMessage [%s]: %s", msg.subtype, msg.data)
+                    if msg.subtype == "init" and "mcp_servers" in msg.data:
+                        for mcp in msg.data.get("mcp_servers", []):
+                            logger.info("MCP server status: %s = %s", mcp.get("name"), mcp.get("status"))
+
                 if isinstance(msg, AssistantMessage):
                     for block in msg.content:
                         if isinstance(block, TextBlock):
