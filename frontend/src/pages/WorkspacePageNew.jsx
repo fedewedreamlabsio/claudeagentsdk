@@ -57,6 +57,7 @@ const WorkspacePageNew = () => {
     isProcessing,
     totalCostUsd,
     sendMessage,
+    reconnect,
   } = useWorkspaceSession({
     workspaceId: selectedWorkspaceId,
     requireUserApiKey: true,
@@ -144,7 +145,12 @@ const WorkspacePageNew = () => {
                 </button>
               </div>
               <div className="flex-1 min-h-0">
-                <ChatPanel messages={messages} isProcessing={isProcessing} />
+                <ChatPanel
+                  messages={messages}
+                  isProcessing={isProcessing}
+                  connectionStatus={connectionStatus}
+                  onReconnect={reconnect}
+                />
               </div>
               <Composer
                 onSend={handleSendMessage}
@@ -152,7 +158,9 @@ const WorkspacePageNew = () => {
                   isProcessing ||
                   connectionStatus === 'connecting' ||
                   connectionStatus === 'loading' ||
-                  connectionStatus === 'requires-api-key'
+                  connectionStatus === 'requires-api-key' ||
+                  connectionStatus === 'disconnected' ||
+                  connectionStatus === 'error'
                 }
               />
             </>

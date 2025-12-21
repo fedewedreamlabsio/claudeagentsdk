@@ -76,10 +76,31 @@ export const useWorkspaceSession = (options) => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [totalCostUsd, setTotalCostUsd] = useState(0);
   const wsRef = useRef(null);
+  const connectRef = useRef(null);
+  const reconnectTimerRef = useRef(null);
+  const retryCountRef = useRef(0);
   const resumeSessionIdRef = useRef(resumeSessionId);
   const workspaceIdRef = useRef(workspaceId);
   const lastFetchedSessionIdRef = useRef(null);
   const warnedWorkspaceRef = useRef(null);
+
+  const clearReconnectTimer = () => {
+    if (reconnectTimerRef.current) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+  };
+
+  const scheduleReconnect = () => {
+    if (reconnectTimerRef.current) return;
+    const attempt = retryCountRef.current;
+    const delay = Math.min(10000, 500 * Math.pow(2, attempt));
+    reconnectTimerRef.current = window.setTimeout(() => {
+      reconnectTimerRef.current = null;
+      retryCountRef.current += 1;
+      connectRef.current?.();
+    }, delay);
+  };
 
   useEffect(() => {
     resumeSessionIdRef.current = resumeSessionId;
@@ -192,6 +213,9 @@ export const useWorkspaceSession = (options) => {
   useEffect(() => {
     const awaitingKey = requireUserApiKey && (!userKeyStatusReady || !userHasKey);
 
+    retryCountRef.current = 0;
+    clearReconnectTimer();
+
     if (!workspaceId || !sessionsHydrated || !isSignedIn || awaitingKey) {
       if (awaitingKey && userKeyStatusReady && !userHasKey) {
         setConnectionStatus('requires-api-key');
@@ -203,9 +227,17 @@ export const useWorkspaceSession = (options) => {
     let ws;
 
     const connect = async () => {
+      if (cancelled) return;
+      if (wsRef.current) return;
+
+      clearReconnectTimer();
+      setConnectionStatus((status) => (status === 'streaming' ? status : 'connecting'));
+
       try {
         const token = await getToken();
         if (!token || cancelled) {
+          setConnectionStatus('error');
+          scheduleReconnect();
           return;
         }
 
@@ -213,20 +245,26 @@ export const useWorkspaceSession = (options) => {
         const url = buildWebSocketUrl(workspaceId, token, resumeIdForConnection || undefined);
         ws = new WebSocket(url);
         wsRef.current = ws;
-        setConnectionStatus((status) => (status === 'ready' ? status : 'connecting'));
 
         ws.addEventListener('open', () => {
+          if (cancelled) return;
+          retryCountRef.current = 0;
+          clearReconnectTimer();
           setConnectionStatus('connected');
         });
 
         ws.addEventListener('close', () => {
+          if (cancelled) return;
           setConnectionStatus('disconnected');
           wsRef.current = null;
           setIsProcessing(false);
+          scheduleReconnect();
         });
 
         ws.addEventListener('error', () => {
+          if (cancelled) return;
           setConnectionStatus('error');
+          scheduleReconnect();
         });
 
         ws.addEventListener('message', (event) => {
@@ -334,6 +372,7 @@ export const useWorkspaceSession = (options) => {
                     streaming: false,
                   },
                 ]);
+                scheduleReconnect();
                 break;
               default:
                 break;
@@ -345,13 +384,17 @@ export const useWorkspaceSession = (options) => {
       } catch (err) {
         console.error('Failed to establish websocket connection', err);
         setConnectionStatus('error');
+        scheduleReconnect();
       }
     };
 
+    connectRef.current = connect;
     connect();
 
     return () => {
       cancelled = true;
+      clearReconnectTimer();
+      retryCountRef.current = 0;
       if (ws) {
         ws.close(1000, 'switching session');
       }
@@ -368,6 +411,19 @@ export const useWorkspaceSession = (options) => {
     userHasKey,
     userKeyStatusReady,
   ]);
+
+  useEffect(() => {
+    const handleFocus = () => {
+      if (connectionStatus === 'disconnected' || connectionStatus === 'error') {
+        retryCountRef.current = 0;
+        clearReconnectTimer();
+        connectRef.current?.();
+      }
+    };
+
+    window.addEventListener('focus', handleFocus);
+    return () => window.removeEventListener('focus', handleFocus);
+  }, [connectionStatus]);
 
   const sendMessage = (content) => {
     const trimmed = content.trim();
@@ -389,8 +445,6 @@ export const useWorkspaceSession = (options) => {
 
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
-      // Reflect the actual connection state so the UI doesn't appear
-      // "green" while sends silently fail.
       setConnectionStatus('disconnected');
       setIsProcessing(false);
       setMessages((prev) => [
@@ -399,11 +453,12 @@ export const useWorkspaceSession = (options) => {
           id: `error-${Date.now()}`,
           role: 'system',
           content:
-            'Connection to Claude was lost. Please reload the page or reselect the workspace to reconnect.',
+            'Connection was lost. Attempting to reconnect. Use the Reconnect button or try again shortly.',
           createdAt: new Date().toISOString(),
           streaming: false,
         },
       ]);
+      scheduleReconnect();
       return false;
     }
 
@@ -431,6 +486,12 @@ export const useWorkspaceSession = (options) => {
     isProcessing,
     totalCostUsd,
     sendMessage,
+    reconnect: () => {
+      retryCountRef.current = 0;
+      clearReconnectTimer();
+      setConnectionStatus((status) => (status === 'streaming' ? status : 'connecting'));
+      connectRef.current?.();
+    },
     requiresUserApiKey: requireUserApiKey,
     userHasApiKey: userHasKey,
   };
