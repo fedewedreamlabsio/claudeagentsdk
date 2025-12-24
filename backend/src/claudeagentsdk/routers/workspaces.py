@@ -9,13 +9,14 @@ from pathlib import Path
 from typing import Any, Dict, List
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
-from fastapi.responses import PlainTextResponse
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi.responses import FileResponse, PlainTextResponse
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import get_session
 from ..dependencies import get_current_user
+from ..internal_auth import require_runner_token
 from ..models import User, Workspace, WorkspaceFile
 from ..plugins import discover_plugins, get_workspace_plugins_root, load_plugin_manifest
 from ..schemas import (
@@ -34,6 +35,7 @@ logger = logging.getLogger(__name__)
 
 MAX_PLUGIN_ARCHIVE_SIZE_BYTES = 50 * 1024 * 1024  # 50MB
 MCP_CONFIG_FILENAME = ".mcp.json"
+MAX_SNAPSHOT_SIZE_BYTES = 50 * 1024 * 1024  # 50MB
 
 
 def sanitize_filename(filename: str) -> str:
@@ -181,6 +183,90 @@ def _validate_mcp_entries(entries: Dict[str, Any]) -> None:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"MCP entry '{key}' must be an object with server configuration",
             )
+
+
+def _iter_workspace_files(workspace_dir: Path, *, include_hidden: bool) -> List[Path]:
+    results: List[Path] = []
+    if not workspace_dir.exists():
+        return results
+
+    for path in workspace_dir.rglob("*"):
+        if not include_hidden and any(part.startswith(".") for part in path.relative_to(workspace_dir).parts):
+            continue
+        if any(part in {".git", "node_modules", "__pycache__"} for part in path.relative_to(workspace_dir).parts):
+            continue
+        if path.is_file():
+            results.append(path)
+    return results
+
+
+def _build_snapshot_zip(workspace_dir: Path, *, include_hidden: bool) -> Path:
+    files = _iter_workspace_files(workspace_dir, include_hidden=include_hidden)
+    total_size = 0
+    for file_path in files:
+        try:
+            total_size += file_path.stat().st_size
+        except OSError:
+            continue
+        if total_size > MAX_SNAPSHOT_SIZE_BYTES:
+            raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Workspace snapshot too large")
+
+    tmp = tempfile.NamedTemporaryFile(prefix="workspace-snapshot-", suffix=".zip", delete=False)
+    tmp_path = Path(tmp.name)
+    tmp.close()
+
+    try:
+        with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for file_path in files:
+                rel = file_path.relative_to(workspace_dir)
+                zf.write(file_path, arcname=str(rel).replace("\\", "/"))
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+    return tmp_path
+
+
+def _apply_snapshot_zip(content: bytes, workspace_dir: Path) -> None:
+    if len(content) > MAX_SNAPSHOT_SIZE_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Workspace snapshot too large")
+
+    workspace_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as zf:
+            for info in zf.infolist():
+                name = info.filename
+                if name.startswith("/") or name.startswith("\\"):
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid archive path")
+                parts = Path(name).parts
+                if any(part in ("..", "") for part in parts):
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid archive path")
+
+            with tempfile.TemporaryDirectory() as tmpdir:
+                extract_root = Path(tmpdir)
+                zf.extractall(path=extract_root)
+
+                candidates = [p for p in extract_root.iterdir()]
+                content_root = extract_root
+                if len(candidates) == 1 and candidates[0].is_dir():
+                    content_root = candidates[0]
+
+                for child in workspace_dir.iterdir():
+                    if child.is_dir():
+                        shutil.rmtree(child)
+                    else:
+                        child.unlink()
+
+                for item in content_root.iterdir():
+                    shutil.move(str(item), str(workspace_dir / item.name))
+    except HTTPException:
+        raise
+    except zipfile.BadZipFile:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid archive (file is not a valid ZIP)")
+    except Exception as exc:  # pragma: no cover
+        logger.exception("Failed to apply workspace snapshot")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to apply snapshot") from exc
 
 
 @router.post("/", response_model=WorkspaceRead, status_code=status.HTTP_201_CREATED)
@@ -606,6 +692,90 @@ def upsert_mcp_config(
     config_path.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
 
     return WorkspaceMCPConfig(path=str(config_path), entries=merged, exists=True)
+
+
+@router.get("/{workspace_id}/snapshot")
+def download_workspace_snapshot(
+    workspace_id: UUID,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+    include_hidden: bool = Query(True),
+):
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    workspace_dir = Path(workspace.directory_path)
+    if not workspace_dir.exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace directory missing")
+
+    tmp_path = _build_snapshot_zip(workspace_dir, include_hidden=include_hidden)
+    background_tasks.add_task(lambda p: Path(p).unlink(missing_ok=True), str(tmp_path))
+
+    return FileResponse(
+        path=str(tmp_path),
+        media_type="application/zip",
+        filename=f"workspace-{workspace_id}.zip",
+    )
+
+
+@router.post("/{workspace_id}/snapshot", status_code=status.HTTP_204_NO_CONTENT)
+async def upload_workspace_snapshot(
+    workspace_id: UUID,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    content = await file.read()
+    workspace_dir = Path(workspace.directory_path)
+    _apply_snapshot_zip(content, workspace_dir)
+
+
+@router.get("/{workspace_id}/snapshot/internal")
+def download_workspace_snapshot_internal(
+    workspace_id: UUID,
+    background_tasks: BackgroundTasks,
+    _: str = Depends(require_runner_token),
+    session: Session = Depends(get_session),
+    include_hidden: bool = Query(True),
+):
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    workspace_dir = Path(workspace.directory_path)
+    if not workspace_dir.exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace directory missing")
+
+    tmp_path = _build_snapshot_zip(workspace_dir, include_hidden=include_hidden)
+    background_tasks.add_task(lambda p: Path(p).unlink(missing_ok=True), str(tmp_path))
+
+    return FileResponse(
+        path=str(tmp_path),
+        media_type="application/zip",
+        filename=f"workspace-{workspace_id}.zip",
+    )
+
+
+@router.post("/{workspace_id}/snapshot/internal", status_code=status.HTTP_204_NO_CONTENT)
+async def upload_workspace_snapshot_internal(
+    workspace_id: UUID,
+    file: UploadFile = File(...),
+    _: str = Depends(require_runner_token),
+    session: Session = Depends(get_session),
+):
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    content = await file.read()
+    workspace_dir = Path(workspace.directory_path)
+    _apply_snapshot_zip(content, workspace_dir)
 
 
 

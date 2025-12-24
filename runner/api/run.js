@@ -1,0 +1,329 @@
+import ms from 'ms';
+import { Sandbox } from '@vercel/sandbox';
+
+const BACKEND_URL = process.env.BACKEND_URL;
+const RUNNER_TOKEN = process.env.RUNNER_TOKEN;
+const RUNNER_INVOKE_TOKEN = process.env.RUNNER_INVOKE_TOKEN;
+
+async function fetchJson(url, options) {
+  const resp = await fetch(url, options);
+  if (!resp.ok) {
+    const text = await resp.text().catch(() => '');
+    throw new Error(`Request failed (${resp.status}): ${text}`);
+  }
+  return resp.json();
+}
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') {
+    res.status(405).json({ error: 'Method not allowed' });
+    return;
+  }
+
+  if (!BACKEND_URL || !RUNNER_TOKEN || !RUNNER_INVOKE_TOKEN) {
+    res.status(500).json({ error: 'BACKEND_URL, RUNNER_TOKEN, and RUNNER_INVOKE_TOKEN must be set' });
+    return;
+  }
+
+  const invokeHeader = req.headers['x-runner-invoke-token'];
+  if (!invokeHeader || invokeHeader !== RUNNER_INVOKE_TOKEN) {
+    res.status(401).json({ error: 'Invalid runner invoke token' });
+    return;
+  }
+
+  const { runId, timeout = '20m', vcpus = 2 } = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+  if (!runId) {
+    res.status(400).json({ error: 'runId is required' });
+    return;
+  }
+
+  const headers = {
+    'X-Runner-Token': RUNNER_TOKEN,
+  };
+
+  const run = await fetchJson(`${BACKEND_URL}/api/runs/${runId}/internal`, { headers });
+
+  const sandbox = await Sandbox.create({
+    resources: { vcpus },
+    timeout: ms(timeout),
+    runtime: 'node22',
+  });
+
+  try {
+    const snapshotResp = await fetch(`${BACKEND_URL}/api/workspaces/${run.workspace_id}/snapshot/internal?include_hidden=true`, {
+      headers,
+    });
+    if (!snapshotResp.ok) {
+      throw new Error(`Failed to download snapshot (${snapshotResp.status})`);
+    }
+
+    const snapshotBytes = Buffer.from(await snapshotResp.arrayBuffer());
+
+    await sandbox.writeFiles([
+      { path: '/vercel/sandbox/workspace.zip', content: snapshotBytes },
+    ]);
+
+    await sandbox.runCommand({ cmd: 'npm', args: ['init', '-y'] });
+    await sandbox.runCommand({ cmd: 'npm', args: ['install', '@anthropic-ai/claude-agent-sdk', 'adm-zip'] });
+    await sandbox.runCommand({ cmd: 'npm', args: ['install', '-g', '@anthropic-ai/claude-code'], sudo: true });
+
+    const runAgentScript = `
+import { query } from '@anthropic-ai/claude-agent-sdk';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import AdmZip from 'adm-zip';
+
+const BACKEND_URL = ${JSON.stringify(BACKEND_URL)};
+const RUNNER_TOKEN = ${JSON.stringify(RUNNER_TOKEN)};
+const RUN_ID = ${JSON.stringify(runId)};
+const WORKSPACE_ID = ${JSON.stringify(run.workspace_id)};
+const PROMPT = ${JSON.stringify(run.input_message || '')};
+const SNAPSHOT_PATH = '/vercel/sandbox/workspace.zip';
+const WORKSPACE_DIR = '/vercel/sandbox/workspace';
+
+async function fetchJson(url, options) {
+  const resp = await fetch(url, options);
+  if (!resp.ok) {
+    const text = await resp.text().catch(() => '');
+    throw new Error(\`Request failed (\${resp.status}): \${text}\`);
+  }
+  return resp.json();
+}
+
+async function postEvents(events) {
+  if (!events.length) return;
+  await fetch(\`${BACKEND_URL}/api/runs/${runId}/events\`, {
+    method: 'POST',
+    headers: {
+      'X-Runner-Token': RUNNER_TOKEN,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ events })
+  });
+}
+
+async function setStatus(status, extra = {}) {
+  await fetch(\`${BACKEND_URL}/api/runs/${runId}/status\`, {
+    method: 'POST',
+    headers: {
+      'X-Runner-Token': RUNNER_TOKEN,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ status, ...extra })
+  });
+}
+
+async function storeAssistant(content) {
+  await fetch(\`${BACKEND_URL}/api/runs/${runId}/assistant/internal\`, {
+    method: 'POST',
+    headers: {
+      'X-Runner-Token': RUNNER_TOKEN,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ content })
+  });
+}
+
+function extractText(message) {
+  const content = message?.content;
+  if (!content) return '';
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .filter((block) => block && block.type === 'text' && typeof block.text === 'string')
+      .map((block) => block.text)
+      .join('');
+  }
+  return '';
+}
+
+function transformMcpConfig(data) {
+  const entries = (data && typeof data === 'object' && data.mcpServers && typeof data.mcpServers === 'object') ? data.mcpServers : data;
+  if (!entries || typeof entries !== 'object') return undefined;
+  const processed = {};
+  for (const [name, cfg] of Object.entries(entries)) {
+    if (!cfg || typeof cfg !== 'object') continue;
+    const copy = { ...cfg };
+    if (!copy.type) {
+      if (copy.url) copy.type = 'http';
+      else if (copy.command) copy.type = 'stdio';
+    }
+    processed[name] = copy;
+  }
+  return processed;
+}
+
+async function listPluginPaths() {
+  const pluginsDir = path.join(WORKSPACE_DIR, '.claude-plugins');
+  try {
+    const items = await fs.readdir(pluginsDir, { withFileTypes: true });
+    return items
+      .filter((item) => item.isDirectory())
+      .map((item) => ({ type: 'local', path: path.join(pluginsDir, item.name) }));
+  } catch {
+    return undefined;
+  }
+}
+
+async function main() {
+  if (!PROMPT.trim()) {
+    throw new Error('Missing prompt');
+  }
+
+  await fs.mkdir(WORKSPACE_DIR, { recursive: true });
+
+  const zip = new AdmZip(SNAPSHOT_PATH);
+  zip.extractAllTo(WORKSPACE_DIR, true);
+
+  const env = await fetchJson(\`${BACKEND_URL}/api/runs/${runId}/env/internal\`, {
+    headers: { 'X-Runner-Token': RUNNER_TOKEN }
+  });
+
+  const homeDir = path.join(WORKSPACE_DIR, '.runner-home');
+  await fs.mkdir(homeDir, { recursive: true });
+
+  let mcpServers;
+  try {
+    const mcpRaw = await fs.readFile(path.join(WORKSPACE_DIR, '.mcp.json'), 'utf-8');
+    mcpServers = transformMcpConfig(JSON.parse(mcpRaw));
+  } catch {
+    mcpServers = undefined;
+  }
+
+  const plugins = await listPluginPaths();
+
+  await setStatus('running');
+  await postEvents([{ type: 'text', payload: { content: 'Sandbox hydrated. Starting agent...\n' } }]);
+
+  const q = query({
+    prompt: PROMPT,
+    options: {
+      cwd: WORKSPACE_DIR,
+      continue: true,
+      permissionMode: 'acceptEdits',
+      includePartialMessages: false,
+      mcpServers,
+      plugins,
+      env: {
+        ...process.env,
+        ...env,
+        HOME: homeDir,
+      },
+      systemPrompt: {
+        type: 'preset',
+        preset: 'claude_code',
+        append: 'You are running in an ephemeral sandbox. Be concise.'
+      },
+      tools: { type: 'preset', preset: 'claude_code' },
+      hooks: {
+        PreToolUse: [{
+          hooks: [async (input, toolUseID) => {
+            const eventId = toolUseID || \`tool-\${Date.now()}\`;
+            await postEvents([{ type: 'tool_event', payload: { event_id: eventId, tool_name: input.tool_name, tool_input: input.tool_input, status: 'running' } }]);
+            return { continue: true };
+          }]
+        }],
+        PostToolUse: [{
+          hooks: [async (input, toolUseID) => {
+            const eventId = toolUseID || \`tool-\${Date.now()}\`;
+            await postEvents([{ type: 'tool_event', payload: { event_id: eventId, tool_name: input.tool_name, tool_input: input.tool_input, tool_output: input.tool_response, status: 'completed' } }]);
+            return { continue: true };
+          }]
+        }],
+        PostToolUseFailure: [{
+          hooks: [async (input, toolUseID) => {
+            const eventId = toolUseID || \`tool-\${Date.now()}\`;
+            await postEvents([{ type: 'tool_event', payload: { event_id: eventId, tool_name: input.tool_name, tool_input: input.tool_input, error: input.error, status: 'error' } }]);
+            return { continue: true };
+          }]
+        }]
+      }
+    }
+  });
+
+  let assistantText = '';
+  let totalCostUsd = 0;
+  let isError = false;
+  let errors = [];
+
+  for await (const msg of q) {
+    if (msg.type === 'assistant') {
+      const chunk = extractText(msg.message);
+      if (chunk) {
+        assistantText += chunk;
+        await postEvents([{ type: 'text', payload: { content: chunk } }]);
+      }
+    }
+
+    if (msg.type === 'result') {
+      totalCostUsd = msg.total_cost_usd || 0;
+      isError = !!msg.is_error;
+      if (msg.subtype !== 'success') {
+        errors = msg.errors || [];
+      }
+    }
+  }
+
+  const finalText = assistantText.trim();
+  if (finalText) {
+    await storeAssistant(finalText);
+  }
+
+  const outZip = new AdmZip();
+  outZip.addLocalFolder(WORKSPACE_DIR);
+  const outBytes = outZip.toBuffer();
+
+  const form = new FormData();
+  form.append('file', new Blob([outBytes]), 'workspace.zip');
+  await fetch(\`${BACKEND_URL}/api/workspaces/${run.workspace_id}/snapshot/internal\`, {
+    method: 'POST',
+    headers: { 'X-Runner-Token': RUNNER_TOKEN },
+    body: form
+  });
+
+  if (isError) {
+    await setStatus('error', { error_message: errors.join('\\n') || 'Agent run failed', total_cost_usd: totalCostUsd });
+  } else {
+    await setStatus('completed', { total_cost_usd: totalCostUsd });
+  }
+}
+
+main().catch(async (error) => {
+  try {
+    await fetch(\`${BACKEND_URL}/api/runs/${runId}/events\`, {
+      method: 'POST',
+      headers: { 'X-Runner-Token': RUNNER_TOKEN, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ events: [{ type: 'error', payload: { message: error?.message || 'Runner failed' } }] })
+    });
+    await fetch(\`${BACKEND_URL}/api/runs/${runId}/status\`, {
+      method: 'POST',
+      headers: { 'X-Runner-Token': RUNNER_TOKEN, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'error', error_message: error?.message || 'Runner failed' })
+    });
+  } catch {}
+  process.exit(1);
+});
+`;
+
+    await sandbox.writeFiles([
+      { path: '/vercel/sandbox/run-agent.mjs', content: Buffer.from(runAgentScript) },
+    ]);
+
+    await sandbox.runCommand({ cmd: 'node', args: ['run-agent.mjs'] });
+
+    res.status(200).json({ ok: true, sandboxId: sandbox.sandboxId });
+  } catch (error) {
+    await fetch(`${BACKEND_URL}/api/runs/${runId}/status`, {
+      method: 'POST',
+      headers: {
+        ...headers,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ status: 'error', error_message: error?.message || 'Runner failed' }),
+    }).catch(() => null);
+
+    res.status(500).json({ error: error?.message || 'Runner failed' });
+  } finally {
+    await sandbox.stop().catch(() => null);
+  }
+}

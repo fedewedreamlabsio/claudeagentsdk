@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, EmailStr
 
-from .models import MessageRole, SessionStatus
+from .models import AgentRunStatus, MessageRole, SessionStatus
 
 
 class UserRead(BaseModel):
@@ -106,3 +106,54 @@ class UserAPIKeyRead(BaseModel):
 class UserAPIKeyWrite(BaseModel):
     provider: str
     api_key: str
+
+
+class RunCreate(BaseModel):
+    workspace_id: UUID
+    workspace_session_id: Optional[UUID] = None
+    message: str
+
+
+class RunRead(BaseModel):
+    id: UUID
+    workspace_id: UUID
+    user_id: UUID
+    workspace_session_id: Optional[UUID]
+    status: AgentRunStatus
+    input_message: str
+    created_at: datetime
+    updated_at: datetime
+    started_at: Optional[datetime] = None
+    finished_at: Optional[datetime] = None
+    total_cost_usd: float = 0.0
+    error_message: Optional[str] = None
+    snapshot_in_key: Optional[str] = None
+    snapshot_out_key: Optional[str] = None
+
+
+class RunEventRead(BaseModel):
+    id: UUID
+    run_id: UUID
+    seq: int
+    type: str
+    payload: Optional[dict] = None
+    created_at: datetime
+
+
+class RunEventAppendItem(BaseModel):
+    type: str
+    payload: Optional[dict] = None
+
+
+class RunEventAppend(BaseModel):
+    events: List[RunEventAppendItem]
+
+
+class RunStatusUpdate(BaseModel):
+    status: AgentRunStatus
+    error_message: Optional[str] = None
+    total_cost_usd: Optional[float] = None
+
+
+class RunAssistantMessageWrite(BaseModel):
+    content: str

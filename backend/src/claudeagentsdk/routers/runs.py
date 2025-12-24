@@ -1,0 +1,382 @@
+import asyncio
+import json
+from datetime import datetime, timezone
+from typing import AsyncGenerator
+from uuid import UUID
+
+import httpx
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..crypto import decrypt_secret
+from ..db import get_session
+from ..dependencies import get_current_user
+from ..internal_auth import require_runner_token
+from ..models import (
+    APIProvider,
+    AgentRun,
+    AgentRunStatus,
+    Message,
+    MessageRole,
+    RunEvent,
+    User,
+    UserAPIKey,
+    Workspace,
+    WorkspaceSession,
+)
+from ..schemas import RunAssistantMessageWrite, RunCreate, RunEventAppend, RunRead, RunStatusUpdate
+
+
+router = APIRouter(prefix="/api/runs", tags=["runs"])
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _to_run_read(run: AgentRun) -> RunRead:
+    return RunRead(
+        id=run.id,
+        workspace_id=run.workspace_id,
+        user_id=run.user_id,
+        workspace_session_id=run.workspace_session_id,
+        status=run.status,
+        input_message=run.input_message,
+        created_at=run.created_at,
+        updated_at=run.updated_at,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        total_cost_usd=run.total_cost_usd,
+        error_message=run.error_message,
+        snapshot_in_key=run.snapshot_in_key,
+        snapshot_out_key=run.snapshot_out_key,
+    )
+
+
+def _dispatch_run(run_id: UUID) -> None:
+    settings = get_settings()
+    if not settings.runner_dispatch_url or not settings.runner_invoke_token:
+        return
+
+    try:
+        httpx.post(
+            settings.runner_dispatch_url,
+            json={"runId": str(run_id)},
+            headers={"X-Runner-Invoke-Token": settings.runner_invoke_token},
+            timeout=10.0,
+        )
+    except Exception:
+        return
+
+
+@router.post("/", response_model=RunRead, status_code=status.HTTP_201_CREATED)
+def create_run(
+    payload: RunCreate,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    message = payload.message.strip()
+    if not message:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Message is required")
+
+    workspace = session.get(Workspace, payload.workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    workspace_session: WorkspaceSession | None = None
+    if payload.workspace_session_id:
+        candidate = session.get(WorkspaceSession, payload.workspace_session_id)
+        if not candidate or candidate.user_id != current_user.id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+        if candidate.workspace_id and candidate.workspace_id != workspace.id:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Session workspace mismatch")
+        if candidate.workspace_id is None:
+            candidate.workspace_id = workspace.id
+        workspace_session = candidate
+    else:
+        workspace_session = WorkspaceSession(
+            user_id=current_user.id,
+            workspace_id=workspace.id,
+            title=f"Session in {workspace.name}",
+        )
+        session.add(workspace_session)
+        session.flush()
+
+    session.add(
+        Message(
+            session_id=workspace_session.id,
+            role=MessageRole.USER,
+            content=message,
+        )
+    )
+
+    run = AgentRun(
+        workspace_id=workspace.id,
+        user_id=current_user.id,
+        workspace_session_id=workspace_session.id,
+        status=AgentRunStatus.QUEUED,
+        input_message=message,
+    )
+    session.add(run)
+    session.flush()
+
+    session.add(
+        RunEvent(
+            run_id=run.id,
+            seq=1,
+            type="status",
+            payload={"status": run.status},
+        )
+    )
+
+    session.commit()
+    session.refresh(run)
+
+    background_tasks.add_task(_dispatch_run, run.id)
+    return _to_run_read(run)
+
+
+@router.get("/{run_id}", response_model=RunRead)
+def get_run(
+    run_id: UUID,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    run = session.get(AgentRun, run_id)
+    if not run or run.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+    return _to_run_read(run)
+
+
+@router.get("/{run_id}/internal", response_model=RunRead)
+def get_run_internal(
+    run_id: UUID,
+    _: str = Depends(require_runner_token),
+    session: Session = Depends(get_session),
+):
+    run = session.get(AgentRun, run_id)
+    if not run:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+    return _to_run_read(run)
+
+
+@router.get("/{run_id}/env/internal")
+def get_run_env_internal(
+    run_id: UUID,
+    _: str = Depends(require_runner_token),
+    session: Session = Depends(get_session),
+):
+    run = session.get(AgentRun, run_id)
+    if not run:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+
+    api_key_entry = (
+        session.query(UserAPIKey)
+        .filter(UserAPIKey.user_id == run.user_id, UserAPIKey.provider == APIProvider.ANTHROPIC)
+        .first()
+    )
+    if api_key_entry:
+        try:
+            user_api_key = decrypt_secret(api_key_entry.encrypted_key)
+        except ValueError:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Stored API key could not be decrypted")
+        return {"ANTHROPIC_API_KEY": user_api_key}
+
+    settings = get_settings()
+    if settings.require_byok:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="User API key is required")
+    return {}
+
+
+@router.get("/{run_id}/events")
+async def stream_run_events(
+    run_id: UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+    after: int = 0,
+):
+    run = session.get(AgentRun, run_id)
+    if not run or run.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+
+    last_event_id = request.headers.get("Last-Event-ID")
+    start_seq = after
+    if last_event_id:
+        try:
+            start_seq = max(start_seq, int(last_event_id))
+        except ValueError:
+            pass
+
+    async def event_stream() -> AsyncGenerator[bytes, None]:
+        last_seq = start_seq
+        last_ping = _utc_now()
+
+        while True:
+            if await request.is_disconnected():
+                break
+
+            rows = (
+                session.query(RunEvent)
+                .filter(RunEvent.run_id == run_id, RunEvent.seq > last_seq)
+                .order_by(RunEvent.seq.asc())
+                .limit(100)
+                .all()
+            )
+
+            if rows:
+                for row in rows:
+                    last_seq = row.seq
+                    payload = row.payload or {}
+                    data = json.dumps(
+                        {
+                            "id": str(row.id),
+                            "run_id": str(row.run_id),
+                            "seq": row.seq,
+                            "type": row.type,
+                            "payload": payload,
+                            "created_at": row.created_at.isoformat(),
+                        }
+                    )
+                    yield (
+                        f"id: {row.seq}\n"
+                        f"event: {row.type}\n"
+                        f"data: {data}\n\n"
+                    ).encode("utf-8")
+
+                await asyncio.sleep(0)
+                continue
+
+            now = _utc_now()
+            if (now - last_ping).total_seconds() >= 15:
+                last_ping = now
+                yield b": ping\n\n"
+
+            latest = session.get(AgentRun, run_id)
+            if latest and latest.status in {AgentRunStatus.COMPLETED, AgentRunStatus.ERROR, AgentRunStatus.CANCELLED}:
+                max_seq = session.query(func.max(RunEvent.seq)).filter(RunEvent.run_id == run_id).scalar()
+                if max_seq is None or last_seq >= int(max_seq):
+                    break
+
+            await asyncio.sleep(0.25)
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+@router.post("/{run_id}/events", status_code=status.HTTP_204_NO_CONTENT)
+def append_run_events(
+    run_id: UUID,
+    payload: RunEventAppend,
+    _: str = Depends(require_runner_token),
+    session: Session = Depends(get_session),
+):
+    run = session.get(AgentRun, run_id)
+    if not run:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+
+    max_seq = session.query(func.max(RunEvent.seq)).filter(RunEvent.run_id == run_id).scalar() or 0
+    seq = int(max_seq)
+
+    for item in payload.events:
+        seq += 1
+        session.add(
+            RunEvent(
+                run_id=run_id,
+                seq=seq,
+                type=item.type,
+                payload=item.payload,
+            )
+        )
+
+    run.updated_at = _utc_now()
+    session.add(run)
+    session.commit()
+
+
+@router.post("/{run_id}/status", response_model=RunRead)
+def update_run_status(
+    run_id: UUID,
+    payload: RunStatusUpdate,
+    _: str = Depends(require_runner_token),
+    session: Session = Depends(get_session),
+):
+    run = session.get(AgentRun, run_id)
+    if not run:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+
+    now = _utc_now()
+    if payload.status == AgentRunStatus.RUNNING and run.started_at is None:
+        run.started_at = now
+    if payload.status in {AgentRunStatus.COMPLETED, AgentRunStatus.ERROR, AgentRunStatus.CANCELLED}:
+        run.finished_at = run.finished_at or now
+    if payload.total_cost_usd is not None:
+        run.total_cost_usd = payload.total_cost_usd
+    if payload.error_message is not None:
+        run.error_message = payload.error_message
+    run.status = payload.status
+    run.updated_at = now
+    session.add(run)
+    session.commit()
+    session.refresh(run)
+
+    session.add(
+        RunEvent(
+            run_id=run.id,
+            seq=(session.query(func.max(RunEvent.seq)).filter(RunEvent.run_id == run.id).scalar() or 0) + 1,
+            type="status",
+            payload={
+                "status": run.status,
+                "error_message": run.error_message,
+                "total_cost_usd": run.total_cost_usd,
+            },
+        )
+    )
+    session.commit()
+
+    return _to_run_read(run)
+
+
+@router.post("/{run_id}/start", response_model=RunRead)
+def start_run(
+    run_id: UUID,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    run = session.get(AgentRun, run_id)
+    if not run or run.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+
+    _dispatch_run(run.id)
+    session.refresh(run)
+    return _to_run_read(run)
+
+
+@router.post("/{run_id}/assistant/internal", status_code=status.HTTP_204_NO_CONTENT)
+def store_assistant_message_internal(
+    run_id: UUID,
+    payload: RunAssistantMessageWrite,
+    _: str = Depends(require_runner_token),
+    session: Session = Depends(get_session),
+):
+    run = session.get(AgentRun, run_id)
+    if not run:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+    if not run.workspace_session_id:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Run has no workspace session")
+
+    content = payload.content.strip()
+    if not content:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Content is required")
+
+    session.add(
+        Message(
+            session_id=run.workspace_session_id,
+            role=MessageRole.ASSISTANT,
+            content=content,
+        )
+    )
+    session.commit()

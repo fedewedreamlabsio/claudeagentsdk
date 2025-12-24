@@ -127,3 +127,48 @@ class ToolEvent(TimestampMixin, table=True):
     output: Optional[dict] = Field(default=None, sa_column=Column(JSON))
 
     session: Optional[WorkspaceSession] = Relationship(back_populates="tool_events")
+
+
+class AgentRunStatus(str, Enum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    ERROR = "error"
+    CANCELLED = "cancelled"
+
+
+class AgentRun(TimestampMixin, table=True):
+    __tablename__ = "agent_runs"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    workspace_id: UUID = Field(foreign_key="workspaces.id", index=True)
+    user_id: UUID = Field(foreign_key="users.id", index=True)
+    workspace_session_id: Optional[UUID] = Field(default=None, foreign_key="workspace_sessions.id", index=True)
+
+    status: AgentRunStatus = Field(default=AgentRunStatus.QUEUED, index=True)
+    input_message: str = Field(default="")
+
+    started_at: Optional[datetime] = Field(default=None)
+    finished_at: Optional[datetime] = Field(default=None)
+    total_cost_usd: float = Field(default=0.0)
+    error_message: Optional[str] = Field(default=None)
+
+    snapshot_in_key: Optional[str] = Field(default=None, max_length=500)
+    snapshot_out_key: Optional[str] = Field(default=None, max_length=500)
+
+    events: List["RunEvent"] = Relationship(
+        back_populates="run",
+        sa_relationship_kwargs={"cascade": "all, delete-orphan"},
+    )
+
+
+class RunEvent(TimestampMixin, table=True):
+    __tablename__ = "run_events"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    run_id: UUID = Field(foreign_key="agent_runs.id", index=True)
+    seq: int = Field(index=True)
+    type: str = Field(max_length=50)
+    payload: Optional[dict] = Field(default=None, sa_column=Column(JSON))
+
+    run: Optional[AgentRun] = Relationship(back_populates="events")
