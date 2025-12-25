@@ -48,6 +48,7 @@ export default async function handler(req, res) {
     timeout: ms(timeout),
     runtime: 'node22',
   });
+  let shouldStopSandbox = true;
 
   try {
     const snapshotResp = await fetch(`${BACKEND_URL}/api/workspaces/${run.workspace_id}/snapshot/internal?include_hidden=true`, {
@@ -62,10 +63,6 @@ export default async function handler(req, res) {
     await sandbox.writeFiles([
       { path: '/vercel/sandbox/workspace.zip', content: snapshotBytes },
     ]);
-
-    await sandbox.runCommand({ cmd: 'npm', args: ['init', '-y'] });
-    await sandbox.runCommand({ cmd: 'npm', args: ['install', '@anthropic-ai/claude-agent-sdk', 'adm-zip'] });
-    await sandbox.runCommand({ cmd: 'npm', args: ['install', '-g', '@anthropic-ai/claude-code'], sudo: true });
 
     const runAgentScript = `
 import { query } from '@anthropic-ai/claude-agent-sdk';
@@ -309,9 +306,47 @@ main().catch(async (error) => {
       { path: '/vercel/sandbox/run-agent.mjs', content: Buffer.from(runAgentScript) },
     ]);
 
-    await sandbox.runCommand({ cmd: 'node', args: ['run-agent.mjs'] });
+    // Best-effort: let the user know the runner was invoked.
+    await fetch(`${BACKEND_URL}/api/runs/${runId}/events`, {
+      method: 'POST',
+      headers: {
+        ...headers,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        events: [
+          {
+            type: 'text',
+            payload: {
+              content: `Runner invoked (sandbox ${sandbox.sandboxId}). Bootstrapping...\n`,
+            },
+          },
+        ],
+      }),
+    }).catch(() => null);
 
-    res.status(200).json({ ok: true, sandboxId: sandbox.sandboxId });
+    // Run the bootstrap + agent inside the Sandbox. We detach so the Vercel
+    // function can return quickly (serverless timeouts are short), while the
+    // long-running work happens inside the Sandbox itself.
+    await sandbox.runCommand({
+      cmd: 'bash',
+      args: [
+        '-lc',
+        [
+          'set -e',
+          'cd /vercel/sandbox',
+          'npm init -y >/dev/null 2>&1',
+          'npm install @anthropic-ai/claude-agent-sdk adm-zip >/dev/null 2>&1',
+          'sudo npm install -g @anthropic-ai/claude-code >/dev/null 2>&1',
+          'node run-agent.mjs',
+        ].join(' && '),
+      ],
+      detached: true,
+    });
+
+    shouldStopSandbox = false;
+
+    res.status(202).json({ ok: true, sandboxId: sandbox.sandboxId });
   } catch (error) {
     await fetch(`${BACKEND_URL}/api/runs/${runId}/status`, {
       method: 'POST',
@@ -324,6 +359,8 @@ main().catch(async (error) => {
 
     res.status(500).json({ error: error?.message || 'Runner failed' });
   } finally {
-    await sandbox.stop().catch(() => null);
+    if (shouldStopSandbox) {
+      await sandbox.stop().catch(() => null);
+    }
   }
 }
