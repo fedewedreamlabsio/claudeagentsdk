@@ -381,7 +381,7 @@ async function main() {
   run('npm install @anthropic-ai/claude-agent-sdk adm-zip');
 
   await postEvents([{ type: 'text', payload: { content: 'Installing claude-code CLI...\n' } }]);
-  run('npm install -g @anthropic-ai/claude-code');
+  run('sudo npm install -g @anthropic-ai/claude-code');
 
   await postEvents([{ type: 'text', payload: { content: 'Starting agent...\n' } }]);
   run('node run-agent.mjs');
@@ -482,12 +482,34 @@ req.end();
       args: ['-e', sandboxBackendPreflight],
     });
 
-    // Launch bootstrap in the background; don't rely on the SDK's detached mode
-    // (it can be environment-dependent).
-    await sandbox.runCommand({
-      cmd: 'bash',
-      args: ['-lc', 'cd /vercel/sandbox && (node bootstrap.mjs > bootstrap.log 2>&1 & echo started)'],
+    // Validate scripts parse before detaching (syntax errors would otherwise be silent).
+    await sandbox.runCommand({ cmd: 'node', args: ['--check', '/vercel/sandbox/bootstrap.mjs'] });
+    await sandbox.runCommand({ cmd: 'node', args: ['--check', '/vercel/sandbox/run-agent.mjs'] });
+
+    // Launch bootstrap using Sandbox's detached command mode (preferred over shell "&").
+    const bootstrapCmd = await sandbox.runCommand({
+      cmd: 'node',
+      args: ['bootstrap.mjs'],
+      detached: true,
     });
+
+    await fetch(backendUrl(`/api/runs/${runId}/events`), {
+      method: 'POST',
+      headers: {
+        ...headers,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        events: [
+          {
+            type: 'text',
+            payload: {
+              content: `Bootstrap command started (cmdId ${bootstrapCmd.cmdId}).\n`,
+            },
+          },
+        ],
+      }),
+    }).catch(() => null);
 
     shouldStopSandbox = false;
 
