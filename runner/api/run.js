@@ -5,11 +5,26 @@ const BACKEND_URL = process.env.BACKEND_URL;
 const RUNNER_TOKEN = process.env.RUNNER_TOKEN;
 const RUNNER_INVOKE_TOKEN = process.env.RUNNER_INVOKE_TOKEN;
 
+function getBackendApiBase() {
+  if (!BACKEND_URL) return '';
+
+  // Allow BACKEND_URL to be either the backend origin (recommended) or
+  // already include /api. Normalize to origin.
+  let base = BACKEND_URL.replace(/\/+$/, '');
+  if (base.endsWith('/api')) base = base.slice(0, -4);
+  return base;
+}
+
+function backendUrl(pathname) {
+  const base = getBackendApiBase();
+  return `${base}${pathname}`;
+}
+
 async function fetchJson(url, options) {
   const resp = await fetch(url, options);
   if (!resp.ok) {
     const text = await resp.text().catch(() => '');
-    throw new Error(`Request failed (${resp.status}): ${text}`);
+    throw new Error(`Request failed (${resp.status}) for ${url}: ${text}`);
   }
   return resp.json();
 }
@@ -37,11 +52,19 @@ export default async function handler(req, res) {
     return;
   }
 
+  const BACKEND_API_BASE = getBackendApiBase();
+  console.log('[runner] invoked', {
+    backendUrl: BACKEND_URL,
+    backendApiBase: BACKEND_API_BASE,
+    method: req.method,
+    runId,
+  });
+
   const headers = {
     'X-Runner-Token': RUNNER_TOKEN,
   };
 
-  const run = await fetchJson(`${BACKEND_URL}/api/runs/${runId}/internal`, { headers });
+  const run = await fetchJson(backendUrl(`/api/runs/${runId}/internal`), { headers });
 
   const sandbox = await Sandbox.create({
     resources: { vcpus },
@@ -51,7 +74,7 @@ export default async function handler(req, res) {
   let shouldStopSandbox = true;
 
   try {
-    const snapshotResp = await fetch(`${BACKEND_URL}/api/workspaces/${run.workspace_id}/snapshot/internal?include_hidden=true`, {
+    const snapshotResp = await fetch(backendUrl(`/api/workspaces/${run.workspace_id}/snapshot/internal?include_hidden=true`), {
       headers,
     });
     if (!snapshotResp.ok) {
@@ -70,7 +93,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
 
-const BACKEND_URL = ${JSON.stringify(BACKEND_URL)};
+const BACKEND_URL = ${JSON.stringify(BACKEND_API_BASE)};
 const RUNNER_TOKEN = ${JSON.stringify(RUNNER_TOKEN)};
 const RUN_ID = ${JSON.stringify(runId)};
 const WORKSPACE_ID = ${JSON.stringify(run.workspace_id)};
@@ -307,7 +330,7 @@ main().catch(async (error) => {
     ]);
 
     // Best-effort: let the user know the runner was invoked.
-    await fetch(`${BACKEND_URL}/api/runs/${runId}/events`, {
+    await fetch(backendUrl(`/api/runs/${runId}/events`), {
       method: 'POST',
       headers: {
         ...headers,
@@ -348,7 +371,7 @@ main().catch(async (error) => {
 
     res.status(202).json({ ok: true, sandboxId: sandbox.sandboxId });
   } catch (error) {
-    await fetch(`${BACKEND_URL}/api/runs/${runId}/status`, {
+    await fetch(backendUrl(`/api/runs/${runId}/status`), {
       method: 'POST',
       headers: {
         ...headers,
