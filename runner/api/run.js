@@ -105,7 +105,7 @@ async function fetchJson(url, options) {
   const resp = await fetch(url, options);
   if (!resp.ok) {
     const text = await resp.text().catch(() => '');
-    throw new Error(\`Request failed (\${resp.status}): \${text}\`);
+    throw new Error('Request failed (' + resp.status + '): ' + text);
   }
   return resp.json();
 }
@@ -238,21 +238,21 @@ async function main() {
       hooks: {
         PreToolUse: [{
           hooks: [async (input, toolUseID) => {
-            const eventId = toolUseID || \`tool-\${Date.now()}\`;
+            const eventId = toolUseID || ('tool-' + Date.now());
             await postEvents([{ type: 'tool_event', payload: { event_id: eventId, tool_name: input.tool_name, tool_input: input.tool_input, status: 'running' } }]);
             return { continue: true };
           }]
         }],
         PostToolUse: [{
           hooks: [async (input, toolUseID) => {
-            const eventId = toolUseID || \`tool-\${Date.now()}\`;
+            const eventId = toolUseID || ('tool-' + Date.now());
             await postEvents([{ type: 'tool_event', payload: { event_id: eventId, tool_name: input.tool_name, tool_input: input.tool_input, tool_output: input.tool_response, status: 'completed' } }]);
             return { continue: true };
           }]
         }],
         PostToolUseFailure: [{
           hooks: [async (input, toolUseID) => {
-            const eventId = toolUseID || \`tool-\${Date.now()}\`;
+            const eventId = toolUseID || ('tool-' + Date.now());
             await postEvents([{ type: 'tool_event', payload: { event_id: eventId, tool_name: input.tool_name, tool_input: input.tool_input, error: input.error, status: 'error' } }]);
             return { continue: true };
           }]
