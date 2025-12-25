@@ -25,6 +25,23 @@ def init_db() -> None:
     _ensure_workspace_session_workspace_column()
     _ensure_user_clerk_column()
     _ensure_api_key_table()
+    _ensure_agent_runs_sandbox_id_column()
+
+
+def _ensure_agent_runs_sandbox_id_column() -> None:
+    inspector = inspect(engine)
+
+    try:
+        columns = {column["name"] for column in inspector.get_columns("agent_runs")}
+    except Exception:  # pragma: no cover
+        return
+
+    if "sandbox_id" in columns:
+        return
+
+    with engine.begin() as connection:
+        connection.execute(text("ALTER TABLE agent_runs ADD COLUMN sandbox_id TEXT"))
+        connection.execute(text("CREATE INDEX IF NOT EXISTS ix_agent_runs_sandbox_id ON agent_runs (sandbox_id)"))
 
 
 def _ensure_workspace_session_workspace_column() -> None:

@@ -129,6 +129,7 @@ class RunRead(BaseModel):
     error_message: Optional[str] = None
     snapshot_in_key: Optional[str] = None
     snapshot_out_key: Optional[str] = None
+    sandbox_id: Optional[str] = None
 
 
 class RunEventRead(BaseModel):
@@ -153,6 +154,7 @@ class RunStatusUpdate(BaseModel):
     status: AgentRunStatus
     error_message: Optional[str] = None
     total_cost_usd: Optional[float] = None
+    sandbox_id: Optional[str] = None
 
 
 class RunAssistantMessageWrite(BaseModel):

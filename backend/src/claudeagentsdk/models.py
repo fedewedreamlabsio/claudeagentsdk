@@ -156,6 +156,8 @@ class AgentRun(TimestampMixin, table=True):
     snapshot_in_key: Optional[str] = Field(default=None, max_length=500)
     snapshot_out_key: Optional[str] = Field(default=None, max_length=500)
 
+    sandbox_id: Optional[str] = Field(default=None, index=True)
+
     events: List["RunEvent"] = Relationship(
         back_populates="run",
         sa_relationship_kwargs={"cascade": "all, delete-orphan"},

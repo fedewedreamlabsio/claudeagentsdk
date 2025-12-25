@@ -1,6 +1,6 @@
 import asyncio
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import AsyncGenerator
 from uuid import UUID
 
@@ -53,6 +53,7 @@ def _to_run_read(run: AgentRun) -> RunRead:
         error_message=run.error_message,
         snapshot_in_key=run.snapshot_in_key,
         snapshot_out_key=run.snapshot_out_key,
+        sandbox_id=run.sandbox_id,
     )
 
 
@@ -106,6 +107,22 @@ def create_run(
         session.add(workspace_session)
         session.flush()
 
+    sandbox_id: str | None = None
+    if workspace_session and workspace_session.id:
+        cutoff = _utc_now() - timedelta(minutes=25)
+        previous = (
+            session.query(AgentRun)
+            .filter(
+                AgentRun.workspace_session_id == workspace_session.id,
+                AgentRun.sandbox_id.isnot(None),
+                AgentRun.created_at >= cutoff,
+            )
+            .order_by(AgentRun.created_at.desc())
+            .first()
+        )
+        if previous and previous.sandbox_id:
+            sandbox_id = previous.sandbox_id
+
     session.add(
         Message(
             session_id=workspace_session.id,
@@ -120,6 +137,7 @@ def create_run(
         workspace_session_id=workspace_session.id,
         status=AgentRunStatus.QUEUED,
         input_message=message,
+        sandbox_id=sandbox_id,
     )
     session.add(run)
     session.flush()
@@ -317,6 +335,8 @@ def update_run_status(
         run.total_cost_usd = payload.total_cost_usd
     if payload.error_message is not None:
         run.error_message = payload.error_message
+    if payload.sandbox_id is not None:
+        run.sandbox_id = payload.sandbox_id
     run.status = payload.status
     run.updated_at = now
     session.add(run)

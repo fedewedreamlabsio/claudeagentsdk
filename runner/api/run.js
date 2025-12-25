@@ -65,12 +65,36 @@ export default async function handler(req, res) {
   };
 
   const run = await fetchJson(backendUrl(`/api/runs/${runId}/internal`), { headers });
+  let sandbox;
+  let reusedSandbox = false;
 
-  const sandbox = await Sandbox.create({
-    resources: { vcpus },
-    timeout: ms(timeout),
-    runtime: 'node22',
-  });
+  if (run.sandbox_id) {
+    try {
+      sandbox = await Sandbox.get({ sandboxId: run.sandbox_id });
+      reusedSandbox = true;
+    } catch {
+      sandbox = undefined;
+    }
+  }
+
+  if (!sandbox) {
+    sandbox = await Sandbox.create({
+      resources: { vcpus },
+      timeout: ms(timeout),
+      runtime: 'node22',
+    });
+  }
+
+  // Persist sandbox_id for future runs (best-effort).
+  await fetch(backendUrl(`/api/runs/${runId}/status`), {
+    method: 'POST',
+    headers: {
+      ...headers,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ status: 'running', sandbox_id: sandbox.sandboxId }),
+  }).catch(() => null);
+
   let shouldStopSandbox = true;
 
   try {
@@ -376,12 +400,27 @@ async function main() {
 
   process.chdir('/vercel/sandbox');
 
-  run('npm init -y');
-  await postEvents([{ type: 'text', payload: { content: 'Installing Agent SDK deps...\n' } }]);
-  run('npm install @anthropic-ai/claude-agent-sdk adm-zip');
+  try {
+    execSync('test -f /vercel/sandbox/package.json');
+  } catch {
+    run('npm init -y');
+  }
 
-  await postEvents([{ type: 'text', payload: { content: 'Installing claude-code CLI...\n' } }]);
-  run('sudo npm install -g @anthropic-ai/claude-code');
+  try {
+    execSync('test -f /vercel/sandbox/node_modules/@anthropic-ai/claude-agent-sdk/package.json');
+    await postEvents([{ type: 'text', payload: { content: 'Agent SDK deps already present. Skipping npm install.\n' } }]);
+  } catch {
+    await postEvents([{ type: 'text', payload: { content: 'Installing Agent SDK deps...\n' } }]);
+    run('npm install @anthropic-ai/claude-agent-sdk adm-zip');
+  }
+
+  try {
+    execSync('claude --version', { stdio: 'ignore' });
+    await postEvents([{ type: 'text', payload: { content: 'claude-code already installed. Skipping.\n' } }]);
+  } catch {
+    await postEvents([{ type: 'text', payload: { content: 'Installing claude-code CLI...\n' } }]);
+    run('sudo npm install -g @anthropic-ai/claude-code');
+  }
 
   await postEvents([{ type: 'text', payload: { content: 'Starting agent...\n' } }]);
   run('node run-agent.mjs');
@@ -414,7 +453,9 @@ main().catch(async (error) => {
           {
             type: 'text',
             payload: {
-              content: `Runner invoked (sandbox ${sandbox.sandboxId}). Bootstrapping...\n`,
+              content: reusedSandbox
+                ? `Runner invoked. Reusing sandbox ${sandbox.sandboxId}.\n`
+                : `Runner invoked (sandbox ${sandbox.sandboxId}). Bootstrapping...\n`,
             },
           },
         ],
