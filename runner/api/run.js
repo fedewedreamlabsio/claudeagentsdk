@@ -87,7 +87,7 @@ export default async function handler(req, res) {
       { path: '/vercel/sandbox/workspace.zip', content: snapshotBytes },
     ]);
 
-    const runAgentScript = `
+    const runAgentScript = String.raw`
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -302,7 +302,7 @@ async function main() {
   });
 
   if (isError) {
-    await setStatus('error', { error_message: errors.join('\\n') || 'Agent run failed', total_cost_usd: totalCostUsd });
+    await setStatus('error', { error_message: errors.join('\n') || 'Agent run failed', total_cost_usd: totalCostUsd });
   } else {
     await setStatus('completed', { total_cost_usd: totalCostUsd });
   }
@@ -325,7 +325,7 @@ main().catch(async (error) => {
 });
 `;
 
-    const bootstrapScript = `
+    const bootstrapScript = String.raw`
 import { execSync } from 'node:child_process';
 
 const BACKEND_URL = ${JSON.stringify(BACKEND_API_BASE)};
