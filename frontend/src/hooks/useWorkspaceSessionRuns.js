@@ -259,8 +259,6 @@ export const useWorkspaceSession = (options) => {
           setCurrentSessionId(run.workspace_session_id);
         }
 
-        await api.startRun(run.id);
-
         let lastStatus = null;
 
         await streamEvents({

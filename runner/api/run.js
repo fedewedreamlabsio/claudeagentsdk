@@ -112,7 +112,7 @@ async function fetchJson(url, options) {
 
 async function postEvents(events) {
   if (!events.length) return;
-  await fetch(\`${BACKEND_URL}/api/runs/${runId}/events\`, {
+  await fetch(BACKEND_URL + '/api/runs/' + RUN_ID + '/events', {
     method: 'POST',
     headers: {
       'X-Runner-Token': RUNNER_TOKEN,
@@ -123,7 +123,7 @@ async function postEvents(events) {
 }
 
 async function setStatus(status, extra = {}) {
-  await fetch(\`${BACKEND_URL}/api/runs/${runId}/status\`, {
+  await fetch(BACKEND_URL + '/api/runs/' + RUN_ID + '/status', {
     method: 'POST',
     headers: {
       'X-Runner-Token': RUNNER_TOKEN,
@@ -134,7 +134,7 @@ async function setStatus(status, extra = {}) {
 }
 
 async function storeAssistant(content) {
-  await fetch(\`${BACKEND_URL}/api/runs/${runId}/assistant/internal\`, {
+  await fetch(BACKEND_URL + '/api/runs/' + RUN_ID + '/assistant/internal', {
     method: 'POST',
     headers: {
       'X-Runner-Token': RUNNER_TOKEN,
@@ -195,7 +195,7 @@ async function main() {
   const zip = new AdmZip(SNAPSHOT_PATH);
   zip.extractAllTo(WORKSPACE_DIR, true);
 
-  const env = await fetchJson(\`${BACKEND_URL}/api/runs/${runId}/env/internal\`, {
+  const env = await fetchJson(BACKEND_URL + '/api/runs/' + RUN_ID + '/env/internal', {
     headers: { 'X-Runner-Token': RUNNER_TOKEN }
   });
 
@@ -295,7 +295,7 @@ async function main() {
 
   const form = new FormData();
   form.append('file', new Blob([outBytes]), 'workspace.zip');
-  await fetch(\`${BACKEND_URL}/api/workspaces/${run.workspace_id}/snapshot/internal\`, {
+  await fetch(BACKEND_URL + '/api/workspaces/' + WORKSPACE_ID + '/snapshot/internal', {
     method: 'POST',
     headers: { 'X-Runner-Token': RUNNER_TOKEN },
     body: form
@@ -310,12 +310,12 @@ async function main() {
 
 main().catch(async (error) => {
   try {
-    await fetch(\`${BACKEND_URL}/api/runs/${runId}/events\`, {
+    await fetch(BACKEND_URL + '/api/runs/' + RUN_ID + '/events', {
       method: 'POST',
       headers: { 'X-Runner-Token': RUNNER_TOKEN, 'Content-Type': 'application/json' },
       body: JSON.stringify({ events: [{ type: 'error', payload: { message: error?.message || 'Runner failed' } }] })
     });
-    await fetch(\`${BACKEND_URL}/api/runs/${runId}/status\`, {
+    await fetch(BACKEND_URL + '/api/runs/' + RUN_ID + '/status', {
       method: 'POST',
       headers: { 'X-Runner-Token': RUNNER_TOKEN, 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: 'error', error_message: error?.message || 'Runner failed' })
@@ -325,8 +325,81 @@ main().catch(async (error) => {
 });
 `;
 
+    const bootstrapScript = `
+import { execSync } from 'node:child_process';
+
+const BACKEND_URL = ${JSON.stringify(BACKEND_API_BASE)};
+const RUNNER_TOKEN = ${JSON.stringify(RUNNER_TOKEN)};
+const RUN_ID = ${JSON.stringify(runId)};
+
+async function postEvents(events) {
+  if (!events.length) return;
+  await fetch(BACKEND_URL + '/api/runs/' + RUN_ID + '/events', {
+    method: 'POST',
+    headers: {
+      'X-Runner-Token': RUNNER_TOKEN,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ events }),
+  });
+}
+
+async function setStatus(status, extra = {}) {
+  await fetch(BACKEND_URL + '/api/runs/' + RUN_ID + '/status', {
+    method: 'POST',
+    headers: {
+      'X-Runner-Token': RUNNER_TOKEN,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ status, ...extra }),
+  });
+}
+
+function run(cmd) {
+  try {
+    execSync(cmd, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: process.env,
+    });
+  } catch (error) {
+    const stdout = error?.stdout ? String(error.stdout) : '';
+    const stderr = error?.stderr ? String(error.stderr) : '';
+    const detail = [stdout, stderr].filter(Boolean).join('\n').trim();
+    const message = detail ? cmd + ' failed:\n' + detail : cmd + ' failed';
+    throw new Error(message);
+  }
+}
+
+async function main() {
+  await setStatus('running');
+  await postEvents([{ type: 'text', payload: { content: 'Bootstrapping sandbox (npm install)...\n' } }]);
+
+  process.chdir('/vercel/sandbox');
+
+  run('npm init -y');
+  await postEvents([{ type: 'text', payload: { content: 'Installing Agent SDK deps...\n' } }]);
+  run('npm install @anthropic-ai/claude-agent-sdk adm-zip');
+
+  await postEvents([{ type: 'text', payload: { content: 'Installing claude-code CLI...\n' } }]);
+  run('npm install -g @anthropic-ai/claude-code');
+
+  await postEvents([{ type: 'text', payload: { content: 'Starting agent...\n' } }]);
+  run('node run-agent.mjs');
+}
+
+main().catch(async (error) => {
+  const message = error?.message || 'Runner bootstrap failed';
+  try {
+    await postEvents([{ type: 'error', payload: { message } }]);
+    await setStatus('error', { error_message: message });
+  } catch {}
+  process.exit(1);
+});
+`;
+
     await sandbox.writeFiles([
       { path: '/vercel/sandbox/run-agent.mjs', content: Buffer.from(runAgentScript) },
+      { path: '/vercel/sandbox/bootstrap.mjs', content: Buffer.from(bootstrapScript) },
     ]);
 
     // Best-effort: let the user know the runner was invoked.
@@ -353,17 +426,7 @@ main().catch(async (error) => {
     // long-running work happens inside the Sandbox itself.
     await sandbox.runCommand({
       cmd: 'bash',
-      args: [
-        '-lc',
-        [
-          'set -e',
-          'cd /vercel/sandbox',
-          'npm init -y >/dev/null 2>&1',
-          'npm install @anthropic-ai/claude-agent-sdk adm-zip >/dev/null 2>&1',
-          'sudo npm install -g @anthropic-ai/claude-code >/dev/null 2>&1',
-          'node run-agent.mjs',
-        ].join(' && '),
-      ],
+      args: ['-lc', 'cd /vercel/sandbox && node bootstrap.mjs'],
       detached: true,
     });
 
