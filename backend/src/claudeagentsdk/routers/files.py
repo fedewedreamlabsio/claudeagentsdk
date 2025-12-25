@@ -1,11 +1,14 @@
 from pathlib import Path
 from typing import List
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session
 
 from ..config import get_settings
+from ..db import get_session
 from ..dependencies import get_current_user
-from ..models import User
+from ..models import User, Workspace
 from ..schemas import FileNode
 
 
@@ -14,26 +17,40 @@ router = APIRouter(prefix="/api/files", tags=["files"])
 
 @router.get("/tree", response_model=FileNode)
 def get_file_tree(
+    workspace_id: UUID,
     current_user: User = Depends(get_current_user),  # noqa: B008 - required for auth
+    session: Session = Depends(get_session),  # noqa: B008
     max_depth: int = Query(3, ge=1, le=6),
     include_hidden: bool = Query(False),
 ):
-    settings = get_settings()
-    root = Path(settings.workspace_root)
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    root = Path(workspace.directory_path)
     return _build_tree(root, root, max_depth=max_depth, include_hidden=include_hidden)
 
 
 @router.get("/content")
 def read_file_content(
     path: str,
+    workspace_id: UUID,
     current_user: User = Depends(get_current_user),  # noqa: B008
+    session: Session = Depends(get_session),  # noqa: B008
     max_bytes: int = Query(20000, ge=1000, le=200000),
 ):
     settings = get_settings()
-    root = Path(settings.workspace_root)
+
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    root = Path(workspace.directory_path)
     target = (root / path).resolve()
 
-    if not str(target).startswith(str(root)):
+    try:
+        target.relative_to(root.resolve())
+    except ValueError:
         raise HTTPException(status_code=400, detail="Invalid path")
 
     if not target.exists() or not target.is_file():

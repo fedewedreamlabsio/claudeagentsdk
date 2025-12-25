@@ -69,7 +69,11 @@ async def test_profile_and_workspace_flow():
         assert list_resp.status_code == 200
         assert any(item["id"] == session_id for item in list_resp.json())
 
-        tree_resp = await client.get("/api/files/tree", headers=headers)
+        tree_resp = await client.get(
+            "/api/files/tree",
+            params={"workspace_id": workspace_id},
+            headers=headers,
+        )
         assert tree_resp.status_code == 200
         assert tree_resp.json()["is_dir"] is True
 
@@ -84,9 +88,17 @@ async def test_file_content_prevents_escape():
     async with build_client() as client:
         headers = auth_headers("files@example.com")
 
+        ws_response = await client.post(
+            "/api/workspaces",
+            json={"name": "Test Workspace", "description": "Auth flow workspace"},
+            headers=headers,
+        )
+        assert ws_response.status_code == 201, ws_response.text
+        workspace_id = ws_response.json()["id"]
+
         response = await client.get(
             "/api/files/content",
-            params={"path": "../../etc/passwd"},
+            params={"workspace_id": workspace_id, "path": "../../etc/passwd"},
             headers=headers,
         )
         assert response.status_code == 400

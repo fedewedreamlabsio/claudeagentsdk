@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     clerk_test_mode: bool = Field(default=False, alias="CLERK_TEST_MODE")
     require_byok: bool = Field(default=True, alias="BYOK_REQUIRED")
     fernet_key: str = Field(..., alias="FERNET_KEY")
+    runner_token: str | None = Field(default=None, alias="RUNNER_TOKEN")
+    runner_invoke_token: str | None = Field(default=None, alias="RUNNER_INVOKE_TOKEN")
+    runner_dispatch_url: str | None = Field(default=None, alias="RUNNER_DISPATCH_URL")
     extra_cors_origins_raw: str | None = Field(default=None, alias="EXTRA_CORS_ORIGINS")
     permitted_static_extensions: List[str] = Field(
         default=[

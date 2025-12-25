@@ -89,9 +89,14 @@ export const api = {
   createSession: (payload) => client.post('/api/sessions', payload),
   getSessionDetail: (sessionId) => client.get(`/api/sessions/${sessionId}`),
 
+  // Runs (snapshot + runner execution)
+  createRun: (payload) => client.post('/api/runs/', payload),
+  getRun: (runId) => client.get(`/api/runs/${runId}`),
+  startRun: (runId) => client.post(`/api/runs/${runId}/start`),
+
   // Files (legacy - for workspace root browsing)
-  getFileTree: () => client.get('/api/files/tree'),
-  getFileContent: (path) => client.get('/api/files/content', { params: { path } }),
+  getFileTree: (workspaceId) => client.get('/api/files/tree', { params: { workspace_id: workspaceId } }),
+  getFileContent: (workspaceId, path) => client.get('/api/files/content', { params: { workspace_id: workspaceId, path } }),
 };
 
 export default client;

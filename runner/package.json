@@ -1,0 +1,9 @@
+{
+  "name": "claudeagentsdk-runner",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@vercel/sandbox": "^0.0.22",
+    "ms": "^2.1.3"
+  }
+}
