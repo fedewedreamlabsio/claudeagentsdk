@@ -490,6 +490,7 @@ req.end();
     const bootstrapCmd = await sandbox.runCommand({
       cmd: 'node',
       args: ['bootstrap.mjs'],
+      cwd: '/vercel/sandbox',
       detached: true,
     });
 
@@ -510,6 +511,48 @@ req.end();
         ],
       }),
     }).catch(() => null);
+
+    // If the command fails instantly (e.g. wrong cwd / missing file), surface that quickly.
+    try {
+      const maybeFinished = await bootstrapCmd.wait({ signal: AbortSignal.timeout(3000) });
+      if (maybeFinished.exitCode != null && maybeFinished.exitCode !== 0) {
+        const stdout = await maybeFinished.stdout().catch(() => '');
+        const stderr = await maybeFinished.stderr().catch(() => '');
+        const detail = [stdout, stderr].filter(Boolean).join('\n').trim();
+
+        await fetch(backendUrl(`/api/runs/${runId}/events`), {
+          method: 'POST',
+          headers: {
+            ...headers,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            events: [
+              {
+                type: 'error',
+                payload: {
+                  message: detail || `bootstrap.mjs exited with code ${maybeFinished.exitCode}`,
+                },
+              },
+            ],
+          }),
+        }).catch(() => null);
+
+        await fetch(backendUrl(`/api/runs/${runId}/status`), {
+          method: 'POST',
+          headers: {
+            ...headers,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            status: 'error',
+            error_message: detail || `bootstrap.mjs exited with code ${maybeFinished.exitCode}`,
+          }),
+        }).catch(() => null);
+      }
+    } catch {
+      // Expected: still running.
+    }
 
     shouldStopSandbox = false;
 
