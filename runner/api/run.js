@@ -421,13 +421,72 @@ main().catch(async (error) => {
       }),
     }).catch(() => null);
 
-    // Run the bootstrap + agent inside the Sandbox. We detach so the Vercel
-    // function can return quickly (serverless timeouts are short), while the
-    // long-running work happens inside the Sandbox itself.
+    const sandboxBackendPreflight = `
+const https = require('https');
+const http = require('http');
+const { URL } = require('url');
+
+const BACKEND = ${JSON.stringify(BACKEND_API_BASE)};
+const RUN_ID = ${JSON.stringify(runId)};
+const TOKEN = ${JSON.stringify(RUNNER_TOKEN)};
+
+const payload = JSON.stringify({
+  events: [
+    {
+      type: 'text',
+      payload: { content: 'Sandbox network preflight OK. Launching bootstrap...\\n' },
+    },
+  ],
+});
+
+const target = new URL(BACKEND + '/api/runs/' + RUN_ID + '/events');
+const lib = target.protocol === 'https:' ? https : http;
+
+const req = lib.request(
+  {
+    method: 'POST',
+    hostname: target.hostname,
+    port: target.port || undefined,
+    path: target.pathname + target.search,
+    headers: {
+      'X-Runner-Token': TOKEN,
+      'Content-Type': 'application/json',
+      'Content-Length': Buffer.byteLength(payload),
+    },
+  },
+  (res) => {
+    res.resume();
+    res.on('end', () => {
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        console.error('preflight status', res.statusCode);
+        process.exit(2);
+      }
+      console.log('preflight status', res.statusCode);
+    });
+  }
+);
+
+req.on('error', (err) => {
+  console.error('preflight error', err && err.message ? err.message : String(err));
+  process.exit(1);
+});
+
+req.write(payload);
+req.end();
+`;
+
+    // If the sandbox can't call back to the backend, the run will appear stuck.
+    // This preflight makes that failure mode visible immediately.
+    await sandbox.runCommand({
+      cmd: 'node',
+      args: ['-e', sandboxBackendPreflight],
+    });
+
+    // Launch bootstrap in the background; don't rely on the SDK's detached mode
+    // (it can be environment-dependent).
     await sandbox.runCommand({
       cmd: 'bash',
-      args: ['-lc', 'cd /vercel/sandbox && node bootstrap.mjs'],
-      detached: true,
+      args: ['-lc', 'cd /vercel/sandbox && (node bootstrap.mjs > bootstrap.log 2>&1 & echo started)'],
     });
 
     shouldStopSandbox = false;
