@@ -234,7 +234,7 @@ def _build_cors_configuration(origins: List[str]) -> Tuple[List[str], Optional[s
             return ["*"], None
 
         if "*" in cleaned:
-            regex_parts.append(re.escape(cleaned).replace(r"\\*", ".*"))
+            regex_parts.append(re.escape(cleaned).replace(r"\*", ".*"))
         else:
             allow_origins.append(cleaned)
 
