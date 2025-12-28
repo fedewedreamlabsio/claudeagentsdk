@@ -1,8 +1,13 @@
-import { Route, Routes } from 'react-router-dom';
+import { Route, Routes, Navigate, useParams } from 'react-router-dom';
 import { RedirectToSignIn, SignedIn, SignedOut } from '@clerk/clerk-react';
 
 import WorkspacePage from './pages/WorkspacePageNew.jsx';
 import FilesPage from './pages/FilesPage.jsx';
+import MobileShell from './mobile/MobileShell.jsx';
+import MobileChatScreen from './mobile/MobileChatScreen.jsx';
+import MobileWorkspacesScreen from './mobile/MobileWorkspacesScreen.jsx';
+import MobileRouteBridge from './mobile/MobileRouteBridge.jsx';
+import useSelectedWorkspaceStore from './store/useSelectedWorkspaceStore.js';
 
 const RequireAuth = ({ children }) => (
   <>
@@ -13,38 +18,74 @@ const RequireAuth = ({ children }) => (
   </>
 );
 
+const WorkspaceParamBridge = ({ children }) => {
+  const { workspaceId } = useParams();
+  const setSelectedWorkspaceId = useSelectedWorkspaceStore((state) => state.setSelectedWorkspaceId);
+
+  const destination = workspaceId
+    ? `/m/chat?workspaceId=${encodeURIComponent(workspaceId)}`
+    : '/m/chat';
+
+  return (
+    <MobileRouteBridge to={destination} onMobile={() => workspaceId && setSelectedWorkspaceId(workspaceId)}>
+      {children}
+    </MobileRouteBridge>
+  );
+};
+
 const App = () => (
   <Routes>
     <Route
-      path="/"
+      path="/m"
       element={
         <RequireAuth>
-          <WorkspacePage />
+          <MobileShell />
         </RequireAuth>
+      }
+    >
+      <Route index element={<Navigate to="chat" replace />} />
+      <Route path="chat" element={<MobileChatScreen />} />
+      <Route path="workspaces" element={<MobileWorkspacesScreen />} />
+    </Route>
+
+    <Route
+      path="/"
+      element={
+        <MobileRouteBridge to="/m/chat">
+          <RequireAuth>
+            <WorkspacePage />
+          </RequireAuth>
+        </MobileRouteBridge>
       }
     />
     <Route
       path="/workspace/:workspaceId"
       element={
-        <RequireAuth>
-          <WorkspacePage />
-        </RequireAuth>
+        <WorkspaceParamBridge>
+          <RequireAuth>
+            <WorkspacePage />
+          </RequireAuth>
+        </WorkspaceParamBridge>
       }
     />
     <Route
       path="/workspace/:workspaceId/files"
       element={
-        <RequireAuth>
-          <FilesPage />
-        </RequireAuth>
+        <WorkspaceParamBridge>
+          <RequireAuth>
+            <FilesPage />
+          </RequireAuth>
+        </WorkspaceParamBridge>
       }
     />
     <Route
       path="*"
       element={
-        <RequireAuth>
-          <WorkspacePage />
-        </RequireAuth>
+        <MobileRouteBridge to="/m/chat">
+          <RequireAuth>
+            <WorkspacePage />
+          </RequireAuth>
+        </MobileRouteBridge>
       }
     />
   </Routes>
