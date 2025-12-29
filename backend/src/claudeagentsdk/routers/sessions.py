@@ -85,18 +85,22 @@ def get_session_detail(
     messages = (
         session.query(Message)
         .filter(Message.session_id == session_id)
-        .order_by(Message.created_at.asc())
+        .order_by(Message.created_at.desc())
         .limit(message_limit)
         .all()
     )
 
+    messages = list(reversed(messages))
+
     tool_events = (
         session.query(ToolEvent)
         .filter(ToolEvent.session_id == session_id)
-        .order_by(ToolEvent.created_at.asc())
+        .order_by(ToolEvent.created_at.desc())
         .limit(tool_limit)
         .all()
     )
+
+    tool_events = list(reversed(tool_events))
 
     return WorkspaceSessionDetail(
         **_to_session_read(workspace_session).model_dump(),
