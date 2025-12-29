@@ -250,13 +250,16 @@ export const useWorkspaceSession = (options) => {
         const token = await getToken();
         if (!token) throw new Error('Missing auth token');
 
+        const sessionIdForRun = currentSessionId || resumeSessionIdRef.current || undefined;
+
         const { data: run } = await api.createRun({
           workspace_id: workspaceIdRef.current,
-          workspace_session_id: resumeSessionIdRef.current || undefined,
+          workspace_session_id: sessionIdForRun,
           message: trimmed,
         });
 
         if (run.workspace_session_id && workspaceIdRef.current) {
+          resumeSessionIdRef.current = run.workspace_session_id;
           persistSessionId(workspaceIdRef.current, run.workspace_session_id);
           setCurrentSessionId(run.workspace_session_id);
         }
