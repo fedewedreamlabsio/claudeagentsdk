@@ -244,7 +244,7 @@ async function main() {
     options: {
       cwd: WORKSPACE_DIR,
       continue: true,
-      permissionMode: 'acceptEdits',
+      permissionMode: 'bypassPermissions',
       includePartialMessages: false,
       mcpServers,
       plugins,
