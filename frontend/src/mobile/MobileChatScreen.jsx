@@ -9,39 +9,15 @@ import Composer from '../components/workspace/Composer.jsx';
 import { useWorkspaceSession } from '../hooks/useWorkspaceSession.js';
 import useSelectedWorkspaceStore from '../store/useSelectedWorkspaceStore.js';
 
-const MobileChatScreen = () => {
+const pickLatestSessionId = (sessions) => {
+  if (!Array.isArray(sessions) || sessions.length === 0) return null;
+  const first = sessions[0];
+  return first?.id || null;
+};
+
+const MobileChatInner = ({ workspaceId, workspaceName, userApiKey, loadingUserApiKey, sessionId }) => {
   const navigate = useNavigate();
   const { signOut } = useClerk();
-  const [searchParams] = useSearchParams();
-
-  const selectedWorkspaceId = useSelectedWorkspaceStore((state) => state.selectedWorkspaceId);
-  const setSelectedWorkspaceId = useSelectedWorkspaceStore((state) => state.setSelectedWorkspaceId);
-
-  const workspaceIdFromQuery = searchParams.get('workspaceId');
-  const effectiveWorkspaceId = selectedWorkspaceId || workspaceIdFromQuery || null;
-
-  useEffect(() => {
-    if (!workspaceIdFromQuery) return;
-    if (workspaceIdFromQuery === selectedWorkspaceId) return;
-    setSelectedWorkspaceId(workspaceIdFromQuery);
-  }, [selectedWorkspaceId, setSelectedWorkspaceId, workspaceIdFromQuery]);
-
-  const { data: userApiKey, isLoading: loadingUserApiKey } = useQuery({
-    queryKey: ['user-api-key'],
-    queryFn: async () => {
-      const { data } = await api.getUserApiKey();
-      return data;
-    },
-  });
-
-  const { data: workspace } = useQuery({
-    queryKey: ['workspace', effectiveWorkspaceId],
-    queryFn: async () => {
-      const { data } = await api.getWorkspace(effectiveWorkspaceId);
-      return data;
-    },
-    enabled: Boolean(effectiveWorkspaceId),
-  });
 
   const {
     messages,
@@ -50,7 +26,8 @@ const MobileChatScreen = () => {
     sendMessage,
     reconnect,
   } = useWorkspaceSession({
-    workspaceId: effectiveWorkspaceId,
+    workspaceId,
+    sessionId,
     requireUserApiKey: true,
     userHasKey: Boolean(userApiKey),
     userKeyStatusReady: !loadingUserApiKey,
@@ -66,26 +43,6 @@ const MobileChatScreen = () => {
       connectionStatus === 'error'
     );
   }, [connectionStatus, isProcessing]);
-
-  if (!effectiveWorkspaceId) {
-    return (
-      <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center">
-        <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-900/40 p-6">
-          <div className="text-sm font-semibold text-slate-100">Select a workspace</div>
-          <p className="mt-2 text-xs text-slate-500">
-            Mobile is focused on chatting in existing workspaces.
-          </p>
-          <button
-            type="button"
-            onClick={() => navigate('/m/workspaces')}
-            className="mt-4 rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500"
-          >
-            Choose workspace
-          </button>
-        </div>
-      </div>
-    );
-  }
 
   if (connectionStatus === 'requires-api-key') {
     return (
@@ -120,7 +77,7 @@ const MobileChatScreen = () => {
     <div className="flex h-full w-full flex-col gap-3 px-3 py-3">
       <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/40 px-4 py-3">
         <div className="min-w-0">
-          <div className="truncate text-sm font-semibold text-slate-200">{workspace?.name || 'Workspace'}</div>
+          <div className="truncate text-sm font-semibold text-slate-200">{workspaceName || 'Workspace'}</div>
           <div className="mt-0.5 text-xs text-slate-500">Status: {connectionStatus}</div>
         </div>
         {(connectionStatus === 'disconnected' || connectionStatus === 'error') ? (
@@ -156,6 +113,91 @@ const MobileChatScreen = () => {
         disabled={!canSend}
       />
     </div>
+  );
+};
+
+const MobileChatScreen = () => {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+
+  const selectedWorkspaceId = useSelectedWorkspaceStore((state) => state.selectedWorkspaceId);
+  const setSelectedWorkspaceId = useSelectedWorkspaceStore((state) => state.setSelectedWorkspaceId);
+
+  const workspaceIdFromQuery = searchParams.get('workspaceId');
+  const effectiveWorkspaceId = selectedWorkspaceId || workspaceIdFromQuery || null;
+
+  useEffect(() => {
+    if (!workspaceIdFromQuery) return;
+    if (workspaceIdFromQuery === selectedWorkspaceId) return;
+    setSelectedWorkspaceId(workspaceIdFromQuery);
+  }, [selectedWorkspaceId, setSelectedWorkspaceId, workspaceIdFromQuery]);
+
+  const { data: userApiKey, isLoading: loadingUserApiKey } = useQuery({
+    queryKey: ['user-api-key'],
+    queryFn: async () => {
+      const { data } = await api.getUserApiKey();
+      return data;
+    },
+  });
+
+  const { data: workspace } = useQuery({
+    queryKey: ['workspace', effectiveWorkspaceId],
+    queryFn: async () => {
+      const { data } = await api.getWorkspace(effectiveWorkspaceId);
+      return data;
+    },
+    enabled: Boolean(effectiveWorkspaceId),
+  });
+
+  const { data: sessions, isLoading: loadingSessions } = useQuery({
+    queryKey: ['sessions', effectiveWorkspaceId],
+    queryFn: async () => {
+      const { data } = await api.listSessions(effectiveWorkspaceId);
+      return data;
+    },
+    enabled: Boolean(effectiveWorkspaceId),
+  });
+
+  if (!effectiveWorkspaceId) {
+    return (
+      <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center">
+        <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-900/40 p-6">
+          <div className="text-sm font-semibold text-slate-100">Select a workspace</div>
+          <p className="mt-2 text-xs text-slate-500">
+            Mobile is focused on chatting in existing workspaces.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('/m/workspaces')}
+            className="mt-4 rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500"
+          >
+            Choose workspace
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (loadingSessions) {
+    return (
+      <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-6 text-sm text-slate-400">
+          Loading chat history…
+        </div>
+      </div>
+    );
+  }
+
+  const resumeSessionId = pickLatestSessionId(sessions);
+
+  return (
+    <MobileChatInner
+      workspaceId={effectiveWorkspaceId}
+      workspaceName={workspace?.name}
+      userApiKey={userApiKey}
+      loadingUserApiKey={loadingUserApiKey}
+      sessionId={resumeSessionId}
+    />
   );
 };
 
