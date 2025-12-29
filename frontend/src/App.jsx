@@ -1,4 +1,4 @@
-import { Route, Routes, Navigate, useParams } from 'react-router-dom';
+import { Route, Routes, Navigate, useLocation, useParams } from 'react-router-dom';
 import { RedirectToSignIn, SignedIn, SignedOut } from '@clerk/clerk-react';
 
 import WorkspacePage from './pages/WorkspacePageNew.jsx';
@@ -9,14 +9,20 @@ import MobileWorkspacesScreen from './mobile/MobileWorkspacesScreen.jsx';
 import MobileRouteBridge from './mobile/MobileRouteBridge.jsx';
 import useSelectedWorkspaceStore from './store/useSelectedWorkspaceStore.js';
 
-const RequireAuth = ({ children }) => (
-  <>
-    <SignedIn>{children}</SignedIn>
-    <SignedOut>
-      <RedirectToSignIn />
-    </SignedOut>
-  </>
-);
+const RequireAuth = ({ children }) => {
+  const location = useLocation();
+  const redirectToRoot = location.pathname === '/m' || location.pathname.startsWith('/m/');
+  const signInProps = redirectToRoot ? { redirectUrl: '/' } : {};
+
+  return (
+    <>
+      <SignedIn>{children}</SignedIn>
+      <SignedOut>
+        <RedirectToSignIn {...signInProps} />
+      </SignedOut>
+    </>
+  );
+};
 
 const WorkspaceParamBridge = ({ children }) => {
   const { workspaceId } = useParams();
