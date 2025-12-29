@@ -129,7 +129,7 @@ export const useWorkspaceSession = (options) => {
   const sessionsHydrated = useWorkspaceSessionStore((state) => state.hydrated);
 
   const storedSessionId = workspaceId && sessionsHydrated ? sessionMap[workspaceId] ?? null : null;
-  const resumeSessionId = storedSessionId || providedSessionId || null;
+  const resumeSessionId = providedSessionId || storedSessionId || null;
 
   const [currentSessionId, setCurrentSessionId] = useState(resumeSessionId);
   const [messages, setMessages] = useState([]);

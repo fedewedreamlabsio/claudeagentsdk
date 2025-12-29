@@ -353,7 +353,6 @@ def update_run_status(
             if payload.total_cost_usd is not None:
                 workspace_session.total_cost_usd = payload.total_cost_usd
             session.add(workspace_session)
-
     session.commit()
     session.refresh(run)
 

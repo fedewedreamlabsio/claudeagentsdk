@@ -14,6 +14,11 @@ import WorkspaceSelector from '../components/workspace/WorkspaceSelector.jsx';
 import WorkspacePluginsPanel from '../components/workspace/WorkspacePluginsPanel.jsx';
 import UserApiKeyPanel from '../components/settings/UserApiKeyPanel.jsx';
 
+const pickLatestSessionId = (sessions) => {
+  if (!Array.isArray(sessions) || sessions.length === 0) return null;
+  return sessions[0]?.id || null;
+};
+
 const WorkspacePageNew = () => {
   const navigate = useNavigate();
   const { user } = useUser();
@@ -51,6 +56,22 @@ const WorkspacePageNew = () => {
   });
 
   const {
+    data: sessions,
+    isLoading: loadingSessions,
+    isError: sessionsError,
+  } = useQuery({
+    queryKey: ['sessions', selectedWorkspaceId],
+    queryFn: async () => {
+      const { data } = await api.listSessions(selectedWorkspaceId);
+      return data;
+    },
+    enabled: Boolean(selectedWorkspaceId),
+  });
+
+  const resumeSessionId = sessionsError ? null : pickLatestSessionId(sessions);
+  const canConnectSession = Boolean(selectedWorkspaceId) && (!loadingSessions || sessionsError);
+
+  const {
     messages,
     toolEvents,
     connectionStatus,
@@ -59,7 +80,8 @@ const WorkspacePageNew = () => {
     sendMessage,
     reconnect,
   } = useWorkspaceSession({
-    workspaceId: selectedWorkspaceId,
+    workspaceId: canConnectSession ? selectedWorkspaceId : null,
+    sessionId: resumeSessionId,
     requireUserApiKey: true,
     userHasKey: Boolean(userApiKey),
     userKeyStatusReady: !loadingUserApiKey,
@@ -122,6 +144,10 @@ const WorkspacePageNew = () => {
               </div>
             </div>
           ) : loadingWorkspace ? (
+            <div className="flex flex-1 items-center justify-center">
+              <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-600 border-t-sky-400" />
+            </div>
+          ) : loadingSessions ? (
             <div className="flex flex-1 items-center justify-center">
               <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-600 border-t-sky-400" />
             </div>
