@@ -50,19 +50,19 @@ const WorkspaceSelector = ({ selectedWorkspaceId, onSelect }) => {
   return (
     <div className="flex flex-col gap-2 p-3">
       <div className="flex items-center justify-between">
-        <h2 className="px-2 text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">
+        <h2 className="px-2 text-xs font-medium text-slate-400">
           Workspaces
         </h2>
         <button
           onClick={() => setShowCreateModal(true)}
-          className="rounded px-2 py-1 text-xs font-medium text-sky-400 hover:bg-slate-800/50"
+          className="rounded-md px-2 py-1 text-xs font-medium text-workspace-accent transition-colors hover:bg-workspace-accent/10"
         >
           + New
         </button>
       </div>
 
       {isLoading ? (
-        <div className="px-2 py-3 text-sm text-slate-500">Loading...</div>
+        <div className="px-2 py-3 text-sm text-slate-500">Loading…</div>
       ) : workspaces.length === 0 ? (
         <div className="px-2 py-3 text-sm text-slate-500">
           No workspaces yet. Create one to get started.
@@ -72,9 +72,9 @@ const WorkspaceSelector = ({ selectedWorkspaceId, onSelect }) => {
           {workspaces.map((workspace) => (
             <div
               key={workspace.id}
-              className={`flex items-center justify-between rounded-lg px-2 py-1.5 text-left transition-colors ${
+              className={`flex items-center justify-between rounded-lg px-2 py-2 text-left transition-colors ${
                 selectedWorkspaceId === workspace.id
-                  ? 'bg-sky-600/20 text-sky-400'
+                  ? 'bg-workspace-accent/15 text-workspace-accent'
                   : 'text-slate-300 hover:bg-slate-800/50'
               }`}
             >
@@ -83,7 +83,7 @@ const WorkspaceSelector = ({ selectedWorkspaceId, onSelect }) => {
                 onClick={() => onSelect(workspace.id)}
                 className="flex-1 text-left px-1 py-1"
               >
-                <div className="font-medium truncate">{workspace.name}</div>
+                <div className="font-medium truncate text-sm">{workspace.name}</div>
                 {workspace.description && (
                   <div className="mt-0.5 text-xs text-slate-500 truncate">{workspace.description}</div>
                 )}
@@ -99,12 +99,12 @@ const WorkspaceSelector = ({ selectedWorkspaceId, onSelect }) => {
                     deleteMutation.mutate(workspace.id);
                   }
                 }}
-                className="ml-1 rounded p-1 text-slate-500 hover:bg-red-500/10 hover:text-red-300 disabled:opacity-50"
+                className="ml-1 rounded-md p-2 text-slate-500 transition-colors hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-50"
                 title="Delete workspace"
                 disabled={deleteMutation.isPending}
               >
                 <svg
-                  className="h-3.5 w-3.5"
+                  className="h-4 w-4"
                   fill="none"
                   stroke="currentColor"
                   viewBox="0 0 24 24"
@@ -123,9 +123,9 @@ const WorkspaceSelector = ({ selectedWorkspaceId, onSelect }) => {
       )}
 
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-md rounded-lg bg-slate-900 p-6 shadow-xl">
-            <h3 className="mb-4 text-lg font-semibold text-slate-100">Create Workspace</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-fade-in">
+          <div className="w-full max-w-md rounded-xl bg-slate-900 p-6 shadow-floating animate-slide-up">
+            <h3 className="mb-4 text-base font-semibold text-slate-100">Create Workspace</h3>
             <form onSubmit={handleCreate}>
               <div className="mb-4">
                 <label className="mb-2 block text-sm font-medium text-slate-300">Name</label>
@@ -134,7 +134,7 @@ const WorkspaceSelector = ({ selectedWorkspaceId, onSelect }) => {
                   value={newWorkspaceName}
                   onChange={(e) => setNewWorkspaceName(e.target.value)}
                   placeholder="My Workspace"
-                  className="w-full rounded border border-slate-700 bg-slate-800 px-3 py-2 text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-700/50 bg-slate-800/50 px-4 py-2.5 text-slate-100 placeholder-slate-500 transition-colors focus:border-workspace-accent/50 focus:outline-none"
                   autoFocus
                 />
               </div>
@@ -147,7 +147,7 @@ const WorkspaceSelector = ({ selectedWorkspaceId, onSelect }) => {
                   onChange={(e) => setNewWorkspaceDesc(e.target.value)}
                   placeholder="What this workspace is for..."
                   rows={3}
-                  className="w-full rounded border border-slate-700 bg-slate-800 px-3 py-2 text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-700/50 bg-slate-800/50 px-4 py-2.5 text-slate-100 placeholder-slate-500 transition-colors focus:border-workspace-accent/50 focus:outline-none"
                 />
               </div>
               <div className="flex justify-end gap-3">
@@ -158,16 +158,16 @@ const WorkspaceSelector = ({ selectedWorkspaceId, onSelect }) => {
                     setNewWorkspaceName('');
                     setNewWorkspaceDesc('');
                   }}
-                  className="rounded px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800"
+                  className="rounded-lg px-4 py-2.5 text-sm font-medium text-slate-300 transition-colors hover:bg-slate-800"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={!newWorkspaceName.trim() || createMutation.isPending}
-                  className="rounded bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="rounded-lg bg-workspace-accent px-4 py-2.5 text-sm font-medium text-white shadow-soft transition-all hover:bg-workspace-accent/90 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {createMutation.isPending ? 'Creating...' : 'Create'}
+                  {createMutation.isPending ? 'Creating…' : 'Create'}
                 </button>
               </div>
             </form>

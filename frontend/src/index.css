@@ -1,3 +1,5 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -7,24 +9,154 @@
 }
 
 body {
-  @apply bg-slate-950 text-slate-100 antialiased min-h-screen;
+  @apply bg-surface-base text-slate-100 antialiased min-h-screen;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
 }
 
 #root {
   @apply min-h-screen;
 }
 
+/* Refined scrollbar */
 .scrollbar-thin::-webkit-scrollbar {
   width: 6px;
 }
 
+.scrollbar-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+
 .scrollbar-thin::-webkit-scrollbar-thumb {
-  background-color: rgba(148, 163, 184, 0.4);
+  background-color: rgba(148, 163, 184, 0.2);
   border-radius: 9999px;
 }
 
+.scrollbar-thin::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(148, 163, 184, 0.35);
+}
+
+/* Elevated panel - replaces borders with shadows */
+.panel-elevated {
+  @apply bg-slate-900/50 rounded-xl shadow-elevated;
+}
+
+/* Glass panel - refined */
 .glass-panel {
-  background: rgba(15, 23, 42, 0.7);
-  backdrop-filter: blur(16px);
-  border: 1px solid rgba(148, 163, 184, 0.1);
+  background: rgba(15, 23, 42, 0.6);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+/* Focus ring refinement */
+.focus-ring {
+  @apply outline-none ring-2 ring-workspace-accent/40 ring-offset-2 ring-offset-surface-base;
+}
+
+/* Touch target minimum size helper */
+.touch-target {
+  @apply min-h-[44px] min-w-[44px];
+}
+
+/* ========================================
+   MOBILE NATIVE-LIKE BEHAVIORS
+   ======================================== */
+
+/* Prevent rubber-band bounce on iOS */
+.no-overscroll {
+  overscroll-behavior: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Native-like tap feedback */
+.tap-highlight {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.tap-highlight:active {
+  transform: scale(0.97);
+  transition: transform 100ms ease-out;
+}
+
+/* Prevent text selection on interactive elements */
+.no-select {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* iOS-style bottom sheet */
+.sheet-container {
+  touch-action: pan-y;
+}
+
+.sheet-handle {
+  @apply mx-auto h-1 w-10 rounded-full bg-slate-600;
+  touch-action: pan-y;
+}
+
+/* Smooth momentum scrolling */
+.scroll-native {
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+}
+
+/* List item press state */
+.list-item-press {
+  @apply transition-all duration-100;
+}
+
+.list-item-press:active {
+  @apply scale-[0.98] bg-slate-800/60;
+}
+
+/* iOS-style button press */
+.btn-press {
+  @apply transition-transform duration-100 ease-out;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn-press:active {
+  @apply scale-95;
+}
+
+/* Nav icon bounce on selection - uses animate-bounce-sm from Tailwind config */
+.nav-icon-bounce {
+  @apply transition-transform duration-200;
+}
+
+.nav-icon-bounce.active {
+  @apply animate-bounce-sm;
+}
+
+/* Message appear animation */
+.message-appear {
+  animation: messageSlideIn 300ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes messageSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Floating composer for mobile */
+.composer-float {
+  position: sticky;
+  bottom: 0;
+  background: linear-gradient(to top, rgba(12, 18, 34, 1) 80%, rgba(12, 18, 34, 0) 100%);
+  padding-top: 24px;
+}
+
+/* Safe area helpers */
+.safe-area-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.safe-area-top {
+  padding-top: env(safe-area-inset-top);
 }

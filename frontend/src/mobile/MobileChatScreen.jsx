@@ -2,10 +2,11 @@ import { useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useClerk } from '@clerk/clerk-react';
+import clsx from 'clsx';
 
 import { api } from '../api/client.js';
 import ChatPanel from '../components/workspace/ChatPanel.jsx';
-import Composer from '../components/workspace/Composer.jsx';
+import MobileComposer from './MobileComposer.jsx';
 import { useWorkspaceSession } from '../hooks/useWorkspaceSession.js';
 import useSelectedWorkspaceStore from '../store/useSelectedWorkspaceStore.js';
 
@@ -44,26 +45,46 @@ const MobileChatInner = ({ workspaceId, workspaceName, userApiKey, loadingUserAp
     );
   }, [connectionStatus, isProcessing]);
 
+  const statusColor = useMemo(() => {
+    if (connectionStatus === 'connected') return 'bg-emerald-400';
+    if (connectionStatus === 'streaming') return 'bg-workspace-accent animate-pulse';
+    if (connectionStatus === 'connecting' || connectionStatus === 'loading') return 'bg-amber-400 animate-pulse';
+    return 'bg-slate-500';
+  }, [connectionStatus]);
+
+  const statusLabel = useMemo(() => {
+    if (connectionStatus === 'connected') return 'Online';
+    if (connectionStatus === 'streaming') return 'Generating';
+    if (connectionStatus === 'connecting') return 'Connecting';
+    if (connectionStatus === 'loading') return 'Loading';
+    return connectionStatus;
+  }, [connectionStatus]);
+
   if (connectionStatus === 'requires-api-key') {
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center">
-        <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/40 p-6">
-          <div className="text-sm font-semibold text-slate-100">Finish setup on desktop</div>
-          <p className="mt-2 text-xs text-slate-400">
-            This account needs API key setup before chats can start. Configure it on desktop, then come back here.
+      <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center animate-fade-in">
+        <div className="w-full max-w-md rounded-2xl bg-slate-900/50 p-6 shadow-elevated">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/10">
+            <svg className="h-7 w-7 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+            </svg>
+          </div>
+          <div className="text-lg font-semibold text-slate-100">Finish setup on desktop</div>
+          <p className="mt-2 text-sm text-slate-400">
+            Add your API key on desktop to start chatting.
           </p>
-          <div className="mt-4 flex flex-col gap-2">
+          <div className="mt-6 flex flex-col gap-3">
             <button
               type="button"
               onClick={() => navigate('/m/workspaces')}
-              className="rounded-lg border border-slate-800 bg-slate-950/40 px-4 py-2 text-sm font-semibold text-slate-200"
+              className="touch-target rounded-xl bg-slate-800/50 px-4 py-3.5 text-sm font-medium text-slate-200 btn-press"
             >
               Switch workspace
             </button>
             <button
               type="button"
               onClick={() => signOut()}
-              className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-sm font-semibold text-rose-200"
+              className="touch-target rounded-xl bg-rose-500/10 px-4 py-3.5 text-sm font-medium text-rose-300 btn-press"
             >
               Sign out
             </button>
@@ -75,30 +96,40 @@ const MobileChatInner = ({ workspaceId, workspaceName, userApiKey, loadingUserAp
 
   return (
     <div className="flex h-full w-full min-h-0 flex-col gap-3 px-3 py-3">
-      <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/40 px-4 py-3">
-        <div className="min-w-0">
-          <div className="truncate text-sm font-semibold text-slate-200">{workspaceName || 'Workspace'}</div>
-          <div className="mt-0.5 text-xs text-slate-500">Status: {connectionStatus}</div>
+      {/* Compact header bar */}
+      <div className="flex items-center justify-between rounded-2xl bg-slate-900/50 px-4 py-3 shadow-soft">
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-semibold text-slate-100">{workspaceName || 'Workspace'}</div>
+          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
+            <span className={clsx('h-2 w-2 rounded-full', statusColor)} />
+            {statusLabel}
+          </div>
         </div>
         {(connectionStatus === 'disconnected' || connectionStatus === 'error') ? (
           <button
             type="button"
             onClick={reconnect}
-            className="rounded-lg border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200"
+            className="touch-target flex items-center gap-2 rounded-xl bg-amber-500/10 px-4 py-2.5 text-sm font-medium text-amber-300 btn-press"
           >
+            <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
             Reconnect
           </button>
         ) : (
           <button
             type="button"
             onClick={() => navigate('/m/workspaces')}
-            className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 text-xs font-semibold text-slate-200"
+            className="touch-target rounded-xl bg-slate-800/50 px-4 py-2.5 text-sm font-medium text-slate-200 btn-press"
           >
-            Workspaces
+            <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
+            </svg>
           </button>
         )}
       </div>
 
+      {/* Chat area with native scrolling */}
       <div className="min-h-0 flex-1">
         <ChatPanel
           messages={messages}
@@ -108,9 +139,11 @@ const MobileChatInner = ({ workspaceId, workspaceName, userApiKey, loadingUserAp
         />
       </div>
 
-      <Composer
+      {/* Mobile-optimized composer */}
+      <MobileComposer
         onSend={(content) => sendMessage(content)}
         disabled={!canSend}
+        isProcessing={isProcessing}
       />
     </div>
   );
@@ -160,16 +193,21 @@ const MobileChatScreen = () => {
 
   if (!effectiveWorkspaceId) {
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center">
-        <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-900/40 p-6">
-          <div className="text-sm font-semibold text-slate-100">Select a workspace</div>
-          <p className="mt-2 text-xs text-slate-500">
-            Mobile is focused on chatting in existing workspaces.
+      <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center animate-fade-in">
+        <div className="w-full max-w-sm rounded-2xl bg-slate-900/50 p-8 shadow-elevated">
+          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-workspace-accent/10">
+            <svg className="h-8 w-8 text-workspace-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M8 10h8m-8 4h5m-7 7l4-4h10a2 2 0 002-2V7a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+          </div>
+          <div className="text-lg font-semibold text-slate-100">Select a workspace</div>
+          <p className="mt-2 text-sm text-slate-500">
+            Choose a workspace to start chatting with Claude.
           </p>
           <button
             type="button"
             onClick={() => navigate('/m/workspaces')}
-            className="mt-4 rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500"
+            className="touch-target mt-6 w-full rounded-xl bg-workspace-accent px-4 py-3.5 text-sm font-medium text-white shadow-soft btn-press"
           >
             Choose workspace
           </button>
@@ -180,9 +218,10 @@ const MobileChatScreen = () => {
 
   if (loadingSessions) {
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center">
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-6 text-sm text-slate-400">
-          Loading chat history…
+      <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center animate-fade-in">
+        <div className="flex flex-col items-center gap-4 rounded-2xl bg-slate-900/50 p-8 text-sm text-slate-400 shadow-soft">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-600 border-t-workspace-accent" />
+          <span>Loading chat history…</span>
         </div>
       </div>
     );

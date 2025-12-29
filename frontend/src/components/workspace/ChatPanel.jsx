@@ -32,11 +32,11 @@ const MessageBubble = ({ message }) => {
   const isAssistant = message.role === 'assistant';
   const isSystem = message.role === 'system';
 
-  const bubbleClasses = clsx('max-w-[75%] rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-md transition', {
-    'ml-auto bg-sky-500 text-white': isUser,
-    'mr-auto bg-slate-800/80 text-slate-100': isAssistant && !message.streaming,
-    'mr-auto bg-sky-500/10 text-sky-100 border border-sky-400/40 animate-pulse': isAssistant && message.streaming,
-    'mx-auto bg-amber-500/10 text-amber-200 border border-amber-500/30 text-xs': isSystem,
+  const bubbleClasses = clsx('max-w-2xl rounded-xl px-5 py-4 text-sm leading-relaxed transition-all', {
+    'ml-auto bg-workspace-accent text-white shadow-soft': isUser,
+    'mr-auto bg-slate-800/60 text-slate-100 shadow-soft': isAssistant && !message.streaming,
+    'mr-auto bg-workspace-accent/10 text-slate-100 animate-pulse-subtle': isAssistant && message.streaming,
+    'mx-auto bg-amber-500/10 text-amber-200/90 text-xs rounded-lg px-4 py-2': isSystem,
   });
 
   const renderContent = () => {
@@ -48,7 +48,7 @@ const MessageBubble = ({ message }) => {
               code: ({ inline, className, children, ...props }) => {
                 if (inline) {
                   return (
-                    <code className="rounded bg-slate-950/60 px-1.5 py-0.5 text-xs font-mono text-sky-300" {...props}>
+                    <code className="rounded bg-slate-950/50 px-1.5 py-0.5 text-xs font-mono text-workspace-accent" {...props}>
                       {children}
                     </code>
                   );
@@ -63,7 +63,7 @@ const MessageBubble = ({ message }) => {
               h2: ({ children }) => <h2 className="mb-2 text-lg font-bold text-slate-100">{children}</h2>,
               h3: ({ children }) => <h3 className="mb-2 text-base font-bold text-slate-100">{children}</h3>,
               a: ({ children, href }) => (
-                <a href={href} className="text-sky-400 hover:text-sky-300 underline" target="_blank" rel="noopener noreferrer">
+                <a href={href} className="text-workspace-accent hover:text-workspace-accent/80 underline underline-offset-2" target="_blank" rel="noopener noreferrer">
                   {children}
                 </a>
               ),
@@ -93,7 +93,7 @@ const MessageBubble = ({ message }) => {
     >
       <div className={bubbleClasses}>
         {renderContent()}
-        {message.streaming && <div className="mt-2 text-xs uppercase tracking-[0.3em] text-sky-300">Streaming…</div>}
+        {message.streaming && <div className="mt-3 text-xs font-medium text-workspace-accent/70">Generating…</div>}
       </div>
     </div>
   );
@@ -124,19 +124,19 @@ const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect }) =>
   const showWorkingPlaceholder = isProcessing && !hasStreamingMessage;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col rounded-2xl border border-slate-800 bg-slate-900/60">
-      <div className="flex items-center justify-between border-b border-slate-800 px-6 py-3">
+    <div className="flex min-h-0 flex-1 flex-col rounded-xl bg-slate-900/50 shadow-elevated">
+      <div className="flex items-center justify-between border-b border-slate-800/50 px-6 py-4">
         <div>
-          <h2 className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-400">Conversation</h2>
-          <p className="text-xs text-slate-500">Live stream of your collaboration with Claude</p>
+          <h2 className="text-sm font-medium text-slate-300">Conversation</h2>
+          <p className="text-xs text-slate-500">Live collaboration with Claude</p>
         </div>
         {(connectionStatus === 'disconnected' || connectionStatus === 'error') && (
           <div className="flex items-center gap-3">
-            <span className="text-xs text-amber-300">Connection lost</span>
+            <span className="text-xs text-amber-400/90">Connection lost</span>
             <button
               type="button"
               onClick={onReconnect}
-              className="rounded-md border border-amber-400/50 px-3 py-1 text-xs font-medium text-amber-100 transition hover:border-amber-300 hover:text-white"
+              className="rounded-lg bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 transition-colors hover:bg-amber-500/20"
             >
               Reconnect
             </button>
@@ -145,18 +145,18 @@ const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect }) =>
       </div>
       <div ref={containerRef} className="scrollbar-thin flex-1 space-y-4 overflow-y-auto px-6 py-6">
         {messages.length === 0 ? (
-          <div className="mx-auto max-w-xl rounded-2xl border border-dashed border-slate-700 bg-slate-900/60 px-6 py-10 text-center text-sm text-slate-400">
-            Start a new turn to see Claude craft plans, run tools, and stream responses in real time.
+          <div className="mx-auto max-w-md rounded-xl bg-slate-800/30 px-6 py-8 text-center animate-fade-in">
+            <p className="text-sm text-slate-400">Start a conversation to see Claude craft plans, run tools, and stream responses.</p>
           </div>
         ) : (
           <>
             {messages.map((message) => <MessageBubble key={message.id} message={message} />)}
             {showWorkingPlaceholder && (
-              <div className="flex w-full items-start justify-start">
-                <div className="mr-auto max-w-[75%] rounded-2xl border border-sky-400/40 bg-sky-500/10 px-4 py-3 text-sm leading-relaxed text-sky-100 shadow-md transition animate-pulse">
+              <div className="flex w-full items-start justify-start animate-fade-in">
+                <div className="mr-auto max-w-2xl rounded-xl bg-workspace-accent/10 px-5 py-4 text-sm leading-relaxed text-slate-200">
                   <div className="flex items-center gap-2">
-                    <div className="h-2 w-2 rounded-full bg-sky-400 animate-pulse" />
-                    <span className="text-sm">Claude is working...</span>
+                    <div className="h-2 w-2 rounded-full bg-workspace-accent animate-pulse-subtle" />
+                    <span className="text-sm">Claude is working…</span>
                   </div>
                 </div>
               </div>
