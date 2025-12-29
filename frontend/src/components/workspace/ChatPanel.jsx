@@ -101,11 +101,20 @@ const MessageBubble = ({ message }) => {
 
 const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect }) => {
   const containerRef = useRef(null);
+  const bottomRef = useRef(null);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
+
+    const scrollToBottom = () => {
+      bottomRef.current?.scrollIntoView({ block: 'end' });
+      container.scrollTop = container.scrollHeight;
+    };
+
+    scrollToBottom();
+    const raf = window.requestAnimationFrame(scrollToBottom);
+    return () => window.cancelAnimationFrame(raf);
   }, [messages, isProcessing]);
 
   // Check if there's already a streaming message
@@ -152,6 +161,7 @@ const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect }) =>
                 </div>
               </div>
             )}
+            <div ref={bottomRef} />
           </>
         )}
       </div>
