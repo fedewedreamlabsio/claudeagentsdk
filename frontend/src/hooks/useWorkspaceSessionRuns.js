@@ -103,10 +103,12 @@ async function streamEvents({ runId, token, onEvent }) {
   const decoder = new TextDecoder();
   let buffer = '';
 
-  while (true) {
-    const { value, done } = await reader.read();
+  let done = false;
+  while (!done) {
+    const result = await reader.read();
+    done = result.done;
     if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+    buffer += decoder.decode(result.value, { stream: true });
     buffer = parseSseChunk(buffer, onEvent);
   }
 }
