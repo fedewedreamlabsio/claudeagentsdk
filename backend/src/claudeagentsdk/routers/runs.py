@@ -107,6 +107,8 @@ def create_run(
         session.add(workspace_session)
         session.flush()
 
+    now = _utc_now()
+
     sandbox_id: str | None = None
     if workspace_session and workspace_session.id:
         cutoff = _utc_now() - timedelta(minutes=25)
@@ -130,6 +132,9 @@ def create_run(
             content=message,
         )
     )
+
+    workspace_session.updated_at = now
+    session.add(workspace_session)
 
     run = AgentRun(
         workspace_id=workspace.id,
@@ -340,6 +345,14 @@ def update_run_status(
     run.status = payload.status
     run.updated_at = now
     session.add(run)
+
+    if run.workspace_session_id:
+        workspace_session = session.get(WorkspaceSession, run.workspace_session_id)
+        if workspace_session:
+            workspace_session.updated_at = now
+            if payload.total_cost_usd is not None:
+                workspace_session.total_cost_usd = payload.total_cost_usd
+            session.add(workspace_session)
     session.commit()
     session.refresh(run)
 
@@ -399,4 +412,10 @@ def store_assistant_message_internal(
             content=content,
         )
     )
+
+    workspace_session = session.get(WorkspaceSession, run.workspace_session_id)
+    if workspace_session:
+        workspace_session.updated_at = _utc_now()
+        session.add(workspace_session)
+
     session.commit()
