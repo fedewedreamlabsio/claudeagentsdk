@@ -400,6 +400,31 @@ async function main() {
 
   process.chdir('/vercel/sandbox');
 
+  // Ensure basic network tooling exists inside the sandbox.
+  try {
+    execSync('command -v curl', { stdio: 'ignore' });
+  } catch {
+    await postEvents([{ type: 'text', payload: { content: 'Installing curl (dnf)...\n' } }]);
+    run('sudo dnf install -y curl ca-certificates');
+  }
+
+  // Quick outbound connectivity check (so failures surface as a RunEvent).
+  await postEvents([{ type: 'text', payload: { content: 'Testing outbound network...\n' } }]);
+  try {
+    const status = execSync(
+      "node -e \"fetch('https://example.com').then(r=>{console.log(r.status);process.exit(r.ok?0:2)}).catch(e=>{console.error(e&&e.message?e.message:String(e));process.exit(1)})\"",
+      { stdio: ['ignore', 'pipe', 'pipe'], env: process.env },
+    )
+      .toString()
+      .trim();
+    await postEvents([{ type: 'text', payload: { content: 'Outbound network OK (example.com status ' + status + ').\n' } }]);
+  } catch (error) {
+    const stdout = error?.stdout ? String(error.stdout) : '';
+    const stderr = error?.stderr ? String(error.stderr) : '';
+    const detail = [stdout, stderr].filter(Boolean).join('\n').trim();
+    throw new Error(detail || 'Outbound network test failed');
+  }
+
   try {
     execSync('test -f /vercel/sandbox/package.json');
   } catch {
