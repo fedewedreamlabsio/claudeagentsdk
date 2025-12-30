@@ -28,52 +28,6 @@ const MobileShell = () => {
     };
   }, []);
 
-  useEffect(() => {
-    const viewport = window.visualViewport;
-
-    const updateViewportVars = () => {
-      const appHeight = window.innerHeight;
-      document.documentElement.style.setProperty('--app-height', `${appHeight}px`);
-
-      if (!viewport) {
-        document.documentElement.style.setProperty('--keyboard-offset', '0px');
-        return;
-      }
-
-      // Calculate keyboard height from visualViewport
-      // This includes keyboard + accessory bar (predictive text) on iOS
-      const keyboardOffset = Math.max(0, appHeight - viewport.height - viewport.offsetTop);
-
-      // Use threshold to avoid false positives from browser chrome changes
-      const offset = keyboardOffset > 100 ? keyboardOffset : 0;
-
-      document.documentElement.style.setProperty('--keyboard-offset', `${offset}px`);
-    };
-
-    const scheduleUpdate = () => window.requestAnimationFrame(updateViewportVars);
-
-    updateViewportVars();
-
-    // Delayed update on focus out to handle keyboard dismiss animation
-    const handleFocusOut = () => {
-      scheduleUpdate();
-      window.setTimeout(updateViewportVars, 150);
-    };
-
-    window.addEventListener('resize', scheduleUpdate);
-    viewport?.addEventListener('resize', scheduleUpdate);
-    window.addEventListener('focusin', scheduleUpdate);
-    window.addEventListener('focusout', handleFocusOut);
-
-    return () => {
-      window.removeEventListener('resize', scheduleUpdate);
-      viewport?.removeEventListener('resize', scheduleUpdate);
-      window.removeEventListener('focusin', scheduleUpdate);
-      window.removeEventListener('focusout', handleFocusOut);
-      document.documentElement.style.removeProperty('--keyboard-offset');
-      document.documentElement.style.removeProperty('--app-height');
-    };
-  }, []);
 
   return (
     <div className="mobile-shell flex flex-col bg-surface-base text-slate-100 no-overscroll">
