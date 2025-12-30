@@ -109,7 +109,6 @@ const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect, comp
   const bottomRef = useRef(null);
   const [isAtBottom, setIsAtBottom] = useState(true);
   const isAtBottomRef = useRef(true);
-  const keyboardOpenRef = useRef(false);
 
   const updateIsAtBottom = useCallback(() => {
     const container = containerRef.current;
@@ -152,18 +151,8 @@ const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect, comp
     const viewport = window.visualViewport;
     let raf = 0;
 
-    const shouldSyncForKeyboard = () => {
-      if (!viewport) return false;
-      const rawOffset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
-      const keyboardOpen = rawOffset > 120;
-      const wasOpen = keyboardOpenRef.current;
-      keyboardOpenRef.current = keyboardOpen;
-      return keyboardOpen || wasOpen;
-    };
-
     const scheduleSync = () => {
       if (!isAtBottomRef.current) return;
-      if (viewport && !shouldSyncForKeyboard()) return;
       if (raf) window.cancelAnimationFrame(raf);
       raf = window.requestAnimationFrame(() => {
         raf = 0;
@@ -174,13 +163,13 @@ const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect, comp
     window.addEventListener('resize', scheduleSync);
     window.addEventListener('orientationchange', scheduleSync);
     viewport?.addEventListener('resize', scheduleSync);
-    window.addEventListener('focusout', scheduleSync);
+    viewport?.addEventListener('scroll', scheduleSync);
 
     return () => {
       window.removeEventListener('resize', scheduleSync);
       window.removeEventListener('orientationchange', scheduleSync);
       viewport?.removeEventListener('resize', scheduleSync);
-      window.removeEventListener('focusout', scheduleSync);
+      viewport?.removeEventListener('scroll', scheduleSync);
       if (raf) window.cancelAnimationFrame(raf);
     };
   }, [scrollToBottom]);

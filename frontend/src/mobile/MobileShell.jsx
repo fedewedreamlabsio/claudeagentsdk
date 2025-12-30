@@ -30,24 +30,17 @@ const MobileShell = () => {
 
   useEffect(() => {
     const viewport = window.visualViewport;
-    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
     const updateViewportVars = () => {
       const appHeight = window.innerHeight;
       document.documentElement.style.setProperty('--app-height', `${appHeight}px`);
 
       if (!viewport) {
         document.documentElement.style.setProperty('--keyboard-offset', '0px');
-        document.documentElement.style.setProperty('--keyboard-accessory', '0px');
         return;
       }
 
-      const rawOffset = Math.max(0, appHeight - viewport.height - viewport.offsetTop);
-      const keyboardOpen = rawOffset > 120;
-      const offset = keyboardOpen ? rawOffset : 0;
-      const accessory = isIOS && keyboardOpen ? 44 : 0;
-
+      const offset = Math.max(0, appHeight - viewport.height - viewport.offsetTop);
       document.documentElement.style.setProperty('--keyboard-offset', `${offset}px`);
-      document.documentElement.style.setProperty('--keyboard-accessory', `${accessory}px`);
     };
     const scheduleUpdate = () => window.requestAnimationFrame(updateViewportVars);
 
@@ -72,7 +65,6 @@ const MobileShell = () => {
       window.removeEventListener('focusin', scheduleUpdate);
       window.removeEventListener('focusout', handleFocusOut);
       document.documentElement.style.removeProperty('--keyboard-offset');
-      document.documentElement.style.removeProperty('--keyboard-accessory');
       document.documentElement.style.removeProperty('--app-height');
     };
   }, []);
