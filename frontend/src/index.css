@@ -7,7 +7,6 @@
 :root {
   color-scheme: dark;
   --keyboard-offset: 0px;
-  --keyboard-accessory: 0px;
   --app-height: 100dvh;
 }
 
@@ -26,9 +25,10 @@ body {
 }
 
 .mobile-shell {
-  height: var(--app-height);
-  min-height: 100dvh;
+  height: calc(var(--app-height) - var(--keyboard-offset));
+  min-height: 0;
   width: 100%;
+  transition: height 100ms ease-out;
 }
 
 /* Refined scrollbar */
@@ -170,14 +170,10 @@ body {
 /* Safe area helpers */
 .safe-area-bottom {
   padding-bottom: env(safe-area-inset-bottom);
-  transform: translateY(calc(-1 * (var(--keyboard-offset) + var(--keyboard-accessory))));
-  transition: transform 140ms ease-out;
-  will-change: transform;
 }
 
 .chat-scroll-pad {
-  padding-bottom: calc(0.5rem + var(--keyboard-offset) + var(--keyboard-accessory));
-  scroll-padding-bottom: calc(0.5rem + var(--keyboard-offset) + var(--keyboard-accessory));
+  padding-bottom: 0.5rem;
 }
 
 .safe-area-top {
