@@ -97,20 +97,21 @@ const MobileChatInner = ({ workspaceId, workspaceName, userApiKey, loadingUserAp
   }
 
   return (
-    <div className="flex h-full w-full min-h-0 flex-col gap-2 px-2 pb-2 safe-area-top safe-area-x">
-      <div className="flex items-center justify-between gap-2">
+    <div className="flex h-full w-full min-h-0 flex-col gap-2 px-3 pb-2 safe-area-top safe-area-x">
+      {/* Glass header bar */}
+      <div className="flex items-center justify-between gap-2 rounded-2xl glass px-3 py-2">
         <div className="min-w-0 flex items-center gap-2">
-          <div className="truncate text-xs font-semibold text-slate-100">{workspaceName || 'Workspace'}</div>
-          <div className="flex items-center gap-1 text-[10px] text-slate-500">
+          <div className="truncate text-sm font-medium text-white/90">{workspaceName || 'Workspace'}</div>
+          <div className="flex items-center gap-1.5 text-[11px] text-white/50">
             <span className={clsx('h-1.5 w-1.5 rounded-full', statusColor)} />
             {statusLabel}
           </div>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => navigate('/m/workspaces')}
-            className="touch-target flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800/50 text-slate-300 btn-press"
+            className="flex h-8 w-8 items-center justify-center rounded-xl glass-subtle text-white/70 active:bg-white/10 transition-colors"
             aria-label="Workspaces"
           >
             <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -121,7 +122,7 @@ const MobileChatInner = ({ workspaceId, workspaceName, userApiKey, loadingUserAp
             <button
               type="button"
               onClick={reconnect}
-              className="touch-target flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/10 text-amber-300 btn-press"
+              className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/15 border border-amber-500/20 text-amber-300 active:bg-amber-500/25 transition-colors"
               aria-label="Reconnect"
             >
               <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -132,7 +133,7 @@ const MobileChatInner = ({ workspaceId, workspaceName, userApiKey, loadingUserAp
           <button
             type="button"
             onClick={() => setShowAccount(true)}
-            className="touch-target flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800/50 text-slate-300 btn-press"
+            className="flex h-8 w-8 items-center justify-center rounded-xl glass-subtle text-white/70 active:bg-white/10 transition-colors"
             aria-label="Account"
           >
             <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
