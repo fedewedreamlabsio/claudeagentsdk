@@ -7,6 +7,7 @@
 :root {
   color-scheme: dark;
   --keyboard-offset: 0px;
+  --keyboard-accessory: 0px;
   --app-height: 100dvh;
 }
 
@@ -169,14 +170,14 @@ body {
 /* Safe area helpers */
 .safe-area-bottom {
   padding-bottom: env(safe-area-inset-bottom);
-  transform: translateY(calc(-1 * var(--keyboard-offset)));
+  transform: translateY(calc(-1 * (var(--keyboard-offset) + var(--keyboard-accessory))));
   transition: transform 140ms ease-out;
   will-change: transform;
 }
 
 .chat-scroll-pad {
-  padding-bottom: calc(0.5rem + var(--keyboard-offset));
-  scroll-padding-bottom: calc(0.5rem + var(--keyboard-offset));
+  padding-bottom: calc(0.5rem + var(--keyboard-offset) + var(--keyboard-accessory));
+  scroll-padding-bottom: calc(0.5rem + var(--keyboard-offset) + var(--keyboard-accessory));
 }
 
 .safe-area-top {
