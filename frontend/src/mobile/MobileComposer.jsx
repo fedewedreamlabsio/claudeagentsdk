@@ -35,22 +35,22 @@ const MobileComposer = ({ onSend, disabled, isProcessing }) => {
   };
 
   return (
-    <div className="rounded-xl bg-slate-900/50 p-2 shadow-soft safe-area-bottom">
-      <div className="flex items-end gap-2">
+    <div className="px-2 pb-2 safe-area-bottom bg-surface-base">
+      <div className="flex items-end gap-2 rounded-full bg-slate-800/80 pl-4 pr-1.5 py-1.5">
         <textarea
           ref={textareaRef}
           rows={1}
           value={value}
           onChange={(event) => setValue(event.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Message Claude…"
+          placeholder="Message"
           className={clsx(
-            'flex-1 resize-none rounded-lg border border-slate-700/50 bg-slate-800/50 px-3 py-2 text-sm text-slate-100',
-            'placeholder:text-slate-500 transition-all',
-            'focus:border-workspace-accent/50 focus:outline-none focus:bg-slate-800/70',
+            'flex-1 resize-none bg-transparent py-1.5 text-[15px] text-slate-100',
+            'placeholder:text-slate-500',
+            'focus:outline-none',
             disabled && 'opacity-50'
           )}
-          style={{ minHeight: '36px', maxHeight: '100px' }}
+          style={{ minHeight: '24px', maxHeight: '100px' }}
           disabled={disabled}
         />
         <button
@@ -58,22 +58,17 @@ const MobileComposer = ({ onSend, disabled, isProcessing }) => {
           onClick={handleSubmit}
           disabled={disabled || !value.trim()}
           className={clsx(
-            'touch-target flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg transition-all btn-press',
+            'flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full transition-all',
             value.trim() && !disabled
-              ? 'bg-workspace-accent text-white shadow-soft'
-              : 'bg-slate-800/50 text-slate-500'
+              ? 'bg-white text-slate-900'
+              : 'bg-slate-700/50 text-slate-500'
           )}
         >
           {isProcessing ? (
-            <div className="h-4 w-4 animate-spin rounded-full border-2 border-slate-500 border-t-white" />
+            <div className="h-4 w-4 animate-spin rounded-full border-2 border-slate-500 border-t-slate-900" />
           ) : (
-            <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"
-              />
+            <svg className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M3.478 2.404a.75.75 0 0 0-.926.941l2.432 7.905H13.5a.75.75 0 0 1 0 1.5H4.984l-2.432 7.905a.75.75 0 0 0 .926.94 60.519 60.519 0 0 0 18.445-8.986.75.75 0 0 0 0-1.218A60.517 60.517 0 0 0 3.478 2.404Z" />
             </svg>
           )}
         </button>
