@@ -85,10 +85,20 @@ const MobileWorkspacesScreen = () => {
   }, [workspaces]);
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden px-2 pb-2 safe-area-top">
+    <div className="flex h-full w-full min-h-0 flex-col gap-2 px-2 pb-2 safe-area-top">
       <div className="flex items-center justify-between">
         <div className="text-xs font-semibold text-slate-100">Workspaces</div>
         <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => navigate('/m/chat')}
+            className="touch-target flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800/50 text-slate-300 btn-press"
+            aria-label="Chat"
+          >
+            <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M8 10h8m-8 4h5m-7 7l4-4h10a2 2 0 002-2V7a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+          </button>
           <button
             type="button"
             onClick={() => setShowCreate(true)}

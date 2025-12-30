@@ -1,8 +1,6 @@
 import { useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 
-import MobileBottomNav from './MobileBottomNav.jsx';
-
 const MobileShell = () => {
   // Lock viewport to prevent wiggle/bounce on mobile
   useEffect(() => {
@@ -55,7 +53,6 @@ const MobileShell = () => {
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <Outlet />
       </main>
-      <MobileBottomNav />
     </div>
   );
 };
