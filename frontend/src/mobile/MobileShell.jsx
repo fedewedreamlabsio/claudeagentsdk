@@ -45,7 +45,8 @@ const MobileShell = () => {
       const rawOffset = Math.max(0, appHeight - viewport.height - viewport.offsetTop);
       const keyboardOpen = rawOffset > 120;
       const offset = keyboardOpen ? rawOffset : 0;
-      const accessory = isStandalone && isIOS && keyboardOpen ? 44 : 0;
+      // iOS keyboard accessory bar (predictive text) is ~44px in both Safari and standalone PWA
+      const accessory = isIOS && keyboardOpen ? 44 : 0;
 
       document.documentElement.style.setProperty('--keyboard-offset', `${offset}px`);
       document.documentElement.style.setProperty('--keyboard-accessory', `${accessory}px`);
