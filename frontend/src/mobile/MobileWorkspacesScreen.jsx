@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 
 import { api } from '../api/client.js';
+import MobileAccountSheet from './MobileAccountSheet.jsx';
 import useSelectedWorkspaceStore from '../store/useSelectedWorkspaceStore.js';
 
 const MobileWorkspacesScreen = () => {
@@ -15,6 +16,7 @@ const MobileWorkspacesScreen = () => {
 
   const [showCreate, setShowCreate] = useState(false);
   const [sheetClosing, setSheetClosing] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
   const [newWorkspaceName, setNewWorkspaceName] = useState('');
   const [newWorkspaceDesc, setNewWorkspaceDesc] = useState('');
   const [createError, setCreateError] = useState(null);
@@ -83,27 +85,34 @@ const MobileWorkspacesScreen = () => {
   }, [workspaces]);
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-md flex-col overflow-hidden">
-      <div className="border-b border-slate-800/30 px-4 py-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-base font-semibold text-slate-100">Workspaces</h1>
-            <p className="mt-0.5 text-xs text-slate-500">Select a workspace to chat</p>
-          </div>
+    <div className="flex h-full w-full flex-col overflow-hidden px-2 pb-2 safe-area-top">
+      <div className="flex items-center justify-between">
+        <div className="text-xs font-semibold text-slate-100">Workspaces</div>
+        <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => setShowCreate(true)}
-            className="touch-target flex items-center gap-2 rounded-xl bg-workspace-accent px-4 py-2.5 text-sm font-medium text-white shadow-soft btn-press"
+            className="touch-target flex h-8 w-8 items-center justify-center rounded-lg bg-workspace-accent text-white shadow-soft btn-press"
+            aria-label="Create workspace"
           >
             <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
             </svg>
-            New
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowAccount(true)}
+            className="touch-target flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800/50 text-slate-300 btn-press"
+            aria-label="Account"
+          >
+            <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+            </svg>
           </button>
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto scroll-native px-3 py-3" data-scrollable>
+      <div className="flex-1 min-h-0 overflow-y-auto scroll-native pb-2 pt-2" data-scrollable>
         {isLoading ? (
           <div className="flex items-center justify-center gap-3 rounded-xl bg-slate-900/50 p-6 text-sm text-slate-400 animate-fade-in">
             <div className="h-5 w-5 animate-spin rounded-full border-2 border-slate-600 border-t-workspace-accent" />
@@ -127,7 +136,7 @@ const MobileWorkspacesScreen = () => {
             </button>
           </div>
         ) : (
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             {sorted.map((workspace, index) => {
               const isActive = String(workspace.id) === String(selectedWorkspaceId);
               return (
@@ -136,10 +145,10 @@ const MobileWorkspacesScreen = () => {
                   type="button"
                   onClick={() => handleSelect(workspace.id)}
                   className={clsx(
-                    'touch-target list-item-press w-full rounded-2xl px-4 py-4 text-left message-appear',
+                    'touch-target list-item-press w-full rounded-xl px-3 py-2.5 text-left message-appear',
                     isActive
                       ? 'bg-workspace-accent/15 ring-1 ring-workspace-accent/30'
-                      : 'bg-slate-900/50'
+                      : 'bg-slate-900/40'
                   )}
                   style={{ animationDelay: `${index * 50}ms` }}
                 >
@@ -187,7 +196,7 @@ const MobileWorkspacesScreen = () => {
           />
           <div
             className={clsx(
-              'sheet-container absolute bottom-0 left-0 right-0 mx-auto w-full max-w-md rounded-t-3xl bg-slate-900 p-5 shadow-floating',
+              'sheet-container absolute bottom-0 left-0 right-0 mx-auto w-full rounded-t-3xl bg-slate-900 p-5 shadow-floating',
               sheetClosing ? 'animate-slide-down' : 'animate-slide-up-sheet'
             )}
             style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 24px)' }}
@@ -266,6 +275,8 @@ const MobileWorkspacesScreen = () => {
           </div>
         </div>
       )}
+
+      <MobileAccountSheet open={showAccount} onClose={() => setShowAccount(false)} />
     </div>
   );
 };

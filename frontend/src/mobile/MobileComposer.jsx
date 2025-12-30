@@ -35,7 +35,7 @@ const MobileComposer = ({ onSend, disabled, isProcessing }) => {
   };
 
   return (
-    <div className="rounded-2xl bg-slate-900/50 p-3 shadow-soft safe-area-bottom">
+    <div className="rounded-xl bg-slate-900/50 p-2 shadow-soft safe-area-bottom">
       <div className="flex items-end gap-2">
         <textarea
           ref={textareaRef}
@@ -45,7 +45,7 @@ const MobileComposer = ({ onSend, disabled, isProcessing }) => {
           onKeyDown={handleKeyDown}
           placeholder="Message Claude…"
           className={clsx(
-            'flex-1 resize-none rounded-xl border border-slate-700/50 bg-slate-800/50 px-3 py-2.5 text-sm text-slate-100',
+            'flex-1 resize-none rounded-lg border border-slate-700/50 bg-slate-800/50 px-3 py-2 text-sm text-slate-100',
             'placeholder:text-slate-500 transition-all',
             'focus:border-workspace-accent/50 focus:outline-none focus:bg-slate-800/70',
             disabled && 'opacity-50'
@@ -58,7 +58,7 @@ const MobileComposer = ({ onSend, disabled, isProcessing }) => {
           onClick={handleSubmit}
           disabled={disabled || !value.trim()}
           className={clsx(
-            'touch-target flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg transition-all btn-press',
+            'touch-target flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg transition-all btn-press',
             value.trim() && !disabled
               ? 'bg-workspace-accent text-white shadow-soft'
               : 'bg-slate-800/50 text-slate-500'

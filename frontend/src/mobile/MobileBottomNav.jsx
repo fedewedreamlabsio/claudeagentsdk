@@ -8,7 +8,7 @@ const TABS = [
     label: 'Chat',
     path: '/m/chat',
     icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" className="h-5 w-5" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" className="h-4 w-4" aria-hidden="true">
         <path
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -23,7 +23,7 @@ const TABS = [
     label: 'Workspaces',
     path: '/m/workspaces',
     icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" className="h-5 w-5" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" className="h-4 w-4" aria-hidden="true">
         <path
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -51,11 +51,11 @@ const MobileBottomNav = () => {
 
   return (
     <nav
-      className="border-t border-slate-800/30 bg-surface-overlay/95 backdrop-blur-xl tap-highlight"
+      className="bg-surface-base/95 tap-highlight"
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       aria-label="Primary"
     >
-      <div className="mx-auto flex max-w-md items-stretch">
+      <div className="flex items-stretch">
         {TABS.map((tab) => {
           const active = isActiveTab(location.pathname, tab.path);
           const justTapped = tappedKey === tab.key;
@@ -65,7 +65,7 @@ const MobileBottomNav = () => {
               type="button"
               onClick={() => handleTap(tab)}
               className={clsx(
-                'touch-target relative flex flex-1 flex-col items-center justify-center gap-0.5 px-2 py-2 text-[11px] tap-highlight',
+                'touch-target relative flex flex-1 flex-col items-center justify-center gap-0 px-2 py-1 text-[9px] tap-highlight',
                 active ? 'text-workspace-accent' : 'text-slate-500',
               )}
               aria-current={active ? 'page' : undefined}
@@ -76,7 +76,7 @@ const MobileBottomNav = () => {
               )}
               <span
                 className={clsx(
-                  'rounded-lg p-1.5 transition-all duration-200',
+                  'rounded-lg p-1 transition-all duration-200',
                   active ? 'bg-workspace-accent/15 text-workspace-accent' : 'bg-transparent',
                   justTapped && 'animate-bounce-sm',
                 )}

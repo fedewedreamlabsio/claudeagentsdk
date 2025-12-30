@@ -8,6 +8,11 @@
   color-scheme: dark;
 }
 
+html {
+  background-color: #0c1222;
+  height: 100%;
+}
+
 body {
   @apply bg-surface-base text-slate-100 antialiased min-h-screen;
   font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
@@ -158,7 +163,7 @@ body {
 }
 
 .safe-area-top {
-  padding-top: env(safe-area-inset-top);
+  padding-top: calc(env(safe-area-inset-top) + 4px);
 }
 
 /* ========================================
@@ -173,6 +178,7 @@ html.mobile-app body {
   height: 100%;
   height: 100dvh;
   overscroll-behavior: none;
+  background-color: #0c1222;
 }
 
 html.mobile-app #root {
