@@ -140,7 +140,7 @@ const WorkspacePageNew = () => {
   const handleSendMessage = (content) => sendMessage(content);
 
   return (
-    <div className="flex min-h-screen flex-col bg-canvas text-white/90 ambient-glow">
+    <div className="flex min-h-screen flex-col bg-canvas text-white/90 ambient-glow overflow-x-hidden">
       <TopBar
         connectionStatus={connectionStatus}
         totalCostUsd={totalCostUsd || 0}
@@ -148,7 +148,7 @@ const WorkspacePageNew = () => {
         onLogout={() => signOut()}
       />
 
-      <div className="flex flex-1 min-h-0">
+      <div className="flex flex-1 min-h-0 overflow-hidden">
         {/* Left Sidebar - Workspace Selector */}
         <div
           className={clsx(
@@ -162,7 +162,7 @@ const WorkspacePageNew = () => {
             side="left"
             label="workspaces"
           />
-          <div className={clsx('flex flex-col flex-1 min-w-[288px]', leftSidebarCollapsed && 'opacity-0')}>
+          <div className={clsx('flex flex-col flex-1', leftSidebarCollapsed ? 'opacity-0 w-0' : 'min-w-[288px]')}>
             <WorkspaceSelector
               selectedWorkspaceId={selectedWorkspaceId}
               onSelect={handleSelectWorkspace}
@@ -331,7 +331,7 @@ const WorkspacePageNew = () => {
                 side="right"
                 label="tools"
               />
-              <div className={clsx('flex flex-col gap-4 min-w-[300px]', rightSidebarCollapsed && 'opacity-0')}>
+              <div className={clsx('flex flex-col gap-4', rightSidebarCollapsed ? 'opacity-0 w-0' : 'min-w-[300px]')}>
                 <ToolTimeline events={toolEvents} />
                 <WorkspacePluginsPanel workspaceId={selectedWorkspaceId} />
                 <UserApiKeyPanel />
