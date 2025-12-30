@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-const LG_BREAKPOINT_MAX_WIDTH = 1023;
+const MD_BREAKPOINT_MAX_WIDTH = 768;
 
 const getIsMobileViewport = () => {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
-  return window.matchMedia(`(max-width: ${LG_BREAKPOINT_MAX_WIDTH}px)`).matches;
+  return window.matchMedia(`(max-width: ${MD_BREAKPOINT_MAX_WIDTH}px)`).matches;
 };
 
 const MobileRouteBridge = ({ to, onMobile, children }) => {
@@ -14,7 +14,7 @@ const MobileRouteBridge = ({ to, onMobile, children }) => {
 
   const mql = useMemo(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return null;
-    return window.matchMedia(`(max-width: ${LG_BREAKPOINT_MAX_WIDTH}px)`);
+    return window.matchMedia(`(max-width: ${MD_BREAKPOINT_MAX_WIDTH}px)`);
   }, []);
 
   useEffect(() => {
