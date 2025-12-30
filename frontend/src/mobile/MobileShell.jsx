@@ -30,17 +30,25 @@ const MobileShell = () => {
 
   useEffect(() => {
     const viewport = window.visualViewport;
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
     const updateViewportVars = () => {
       const appHeight = window.innerHeight;
       document.documentElement.style.setProperty('--app-height', `${appHeight}px`);
 
       if (!viewport) {
         document.documentElement.style.setProperty('--keyboard-offset', '0px');
+        document.documentElement.style.setProperty('--keyboard-accessory', '0px');
         return;
       }
 
-      const offset = Math.max(0, appHeight - viewport.height - viewport.offsetTop);
+      const rawOffset = Math.max(0, appHeight - viewport.height - viewport.offsetTop);
+      const keyboardOpen = rawOffset > 120;
+      const offset = keyboardOpen ? rawOffset : 0;
+      const accessory = isStandalone && isIOS && keyboardOpen ? 44 : 0;
+
       document.documentElement.style.setProperty('--keyboard-offset', `${offset}px`);
+      document.documentElement.style.setProperty('--keyboard-accessory', `${accessory}px`);
     };
     const scheduleUpdate = () => window.requestAnimationFrame(updateViewportVars);
 
@@ -53,7 +61,9 @@ const MobileShell = () => {
     window.addEventListener('resize', scheduleUpdate);
     window.addEventListener('orientationchange', scheduleUpdate);
     viewport?.addEventListener('resize', scheduleUpdate);
-    viewport?.addEventListener('scroll', scheduleUpdate);
+    if (isStandalone) {
+      viewport?.addEventListener('scroll', scheduleUpdate);
+    }
     window.addEventListener('focusin', scheduleUpdate);
     window.addEventListener('focusout', handleFocusOut);
 
@@ -61,10 +71,13 @@ const MobileShell = () => {
       window.removeEventListener('resize', scheduleUpdate);
       window.removeEventListener('orientationchange', scheduleUpdate);
       viewport?.removeEventListener('resize', scheduleUpdate);
-      viewport?.removeEventListener('scroll', scheduleUpdate);
+      if (isStandalone) {
+        viewport?.removeEventListener('scroll', scheduleUpdate);
+      }
       window.removeEventListener('focusin', scheduleUpdate);
       window.removeEventListener('focusout', handleFocusOut);
       document.documentElement.style.removeProperty('--keyboard-offset');
+      document.documentElement.style.removeProperty('--keyboard-accessory');
       document.documentElement.style.removeProperty('--app-height');
     };
   }, []);

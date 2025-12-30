@@ -149,6 +149,7 @@ const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect, comp
 
   useEffect(() => {
     const viewport = window.visualViewport;
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
     let raf = 0;
 
     const scheduleSync = () => {
@@ -163,13 +164,17 @@ const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect, comp
     window.addEventListener('resize', scheduleSync);
     window.addEventListener('orientationchange', scheduleSync);
     viewport?.addEventListener('resize', scheduleSync);
-    viewport?.addEventListener('scroll', scheduleSync);
+    if (isStandalone) {
+      viewport?.addEventListener('scroll', scheduleSync);
+    }
 
     return () => {
       window.removeEventListener('resize', scheduleSync);
       window.removeEventListener('orientationchange', scheduleSync);
       viewport?.removeEventListener('resize', scheduleSync);
-      viewport?.removeEventListener('scroll', scheduleSync);
+      if (isStandalone) {
+        viewport?.removeEventListener('scroll', scheduleSync);
+      }
       if (raf) window.cancelAnimationFrame(raf);
     };
   }, [scrollToBottom]);
