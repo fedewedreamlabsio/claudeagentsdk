@@ -12,8 +12,8 @@ const MobileComposer = ({ onSend, disabled, isProcessing }) => {
 
     // Reset height to auto to get the correct scrollHeight
     textarea.style.height = 'auto';
-    // Set height based on content, with min and max
-    const newHeight = Math.min(Math.max(textarea.scrollHeight, 44), 120);
+    // Set height based on content, with min and max (smaller for mobile)
+    const newHeight = Math.min(Math.max(textarea.scrollHeight, 36), 100);
     textarea.style.height = `${newHeight}px`;
   }, [value]);
 
@@ -35,7 +35,7 @@ const MobileComposer = ({ onSend, disabled, isProcessing }) => {
   };
 
   return (
-    <div className="rounded-2xl bg-slate-900/50 p-3 shadow-soft safe-area-bottom">
+    <div className="rounded-xl bg-slate-900/50 p-2 shadow-soft safe-area-bottom">
       <div className="flex items-end gap-2">
         <textarea
           ref={textareaRef}
@@ -45,12 +45,12 @@ const MobileComposer = ({ onSend, disabled, isProcessing }) => {
           onKeyDown={handleKeyDown}
           placeholder="Message Claude…"
           className={clsx(
-            'flex-1 resize-none rounded-xl border border-slate-700/50 bg-slate-800/50 px-4 py-3 text-sm text-slate-100',
+            'flex-1 resize-none rounded-lg border border-slate-700/50 bg-slate-800/50 px-3 py-2 text-sm text-slate-100',
             'placeholder:text-slate-500 transition-all',
             'focus:border-workspace-accent/50 focus:outline-none focus:bg-slate-800/70',
             disabled && 'opacity-50'
           )}
-          style={{ minHeight: '44px', maxHeight: '120px' }}
+          style={{ minHeight: '36px', maxHeight: '100px' }}
           disabled={disabled}
         />
         <button
@@ -58,16 +58,16 @@ const MobileComposer = ({ onSend, disabled, isProcessing }) => {
           onClick={handleSubmit}
           disabled={disabled || !value.trim()}
           className={clsx(
-            'touch-target flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl transition-all btn-press',
+            'flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg transition-all btn-press',
             value.trim() && !disabled
               ? 'bg-workspace-accent text-white shadow-soft'
               : 'bg-slate-800/50 text-slate-500'
           )}
         >
           {isProcessing ? (
-            <div className="h-5 w-5 animate-spin rounded-full border-2 border-slate-500 border-t-white" />
+            <div className="h-4 w-4 animate-spin rounded-full border-2 border-slate-500 border-t-white" />
           ) : (
-            <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -77,11 +77,6 @@ const MobileComposer = ({ onSend, disabled, isProcessing }) => {
             </svg>
           )}
         </button>
-      </div>
-
-      {/* Subtle hint for desktop users */}
-      <div className="mt-2 hidden text-center text-xs text-slate-600 sm:block">
-        ⌘/Ctrl + Enter to send
       </div>
     </div>
   );

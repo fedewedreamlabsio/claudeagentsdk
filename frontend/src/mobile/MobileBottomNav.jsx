@@ -8,7 +8,7 @@ const TABS = [
     label: 'Chat',
     path: '/m/chat',
     icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" className="h-6 w-6" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" className="h-5 w-5" aria-hidden="true">
         <path
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -23,7 +23,7 @@ const TABS = [
     label: 'Workspaces',
     path: '/m/workspaces',
     icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" className="h-6 w-6" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" className="h-5 w-5" aria-hidden="true">
         <path
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -65,18 +65,18 @@ const MobileBottomNav = () => {
               type="button"
               onClick={() => handleTap(tab)}
               className={clsx(
-                'touch-target relative flex flex-1 flex-col items-center justify-center gap-1.5 px-3 py-2.5 text-xs tap-highlight',
+                'relative flex flex-1 flex-col items-center justify-center gap-0.5 px-2 py-1.5 text-[10px] tap-highlight',
                 active ? 'text-workspace-accent' : 'text-slate-500',
               )}
               aria-current={active ? 'page' : undefined}
             >
               {/* Active indicator pill */}
               {active && (
-                <span className="absolute top-1 h-0.5 w-8 rounded-full bg-workspace-accent animate-scale-in" />
+                <span className="absolute top-0.5 h-0.5 w-6 rounded-full bg-workspace-accent animate-scale-in" />
               )}
               <span
                 className={clsx(
-                  'rounded-xl p-2.5 transition-all duration-200',
+                  'rounded-lg p-1.5 transition-all duration-200',
                   active ? 'bg-workspace-accent/15 text-workspace-accent' : 'bg-transparent',
                   justTapped && 'animate-bounce-sm',
                 )}

@@ -173,7 +173,6 @@ html.mobile-app body {
   height: 100%;
   height: 100dvh;
   overscroll-behavior: none;
-  touch-action: none;
 }
 
 html.mobile-app #root {
@@ -182,4 +181,10 @@ html.mobile-app #root {
   width: 100%;
   height: 100%;
   height: 100dvh;
+}
+
+/* Allow vertical scrolling inside scroll containers */
+html.mobile-app [data-scrollable] {
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
 }
