@@ -42,16 +42,28 @@ const MobileShell = () => {
       const offset = Math.max(0, appHeight - viewport.height - viewport.offsetTop);
       document.documentElement.style.setProperty('--keyboard-offset', `${offset}px`);
     };
+    const scheduleUpdate = () => window.requestAnimationFrame(updateViewportVars);
 
     updateViewportVars();
-    window.addEventListener('resize', updateViewportVars);
-    viewport?.addEventListener('resize', updateViewportVars);
-    viewport?.addEventListener('scroll', updateViewportVars);
+    const handleFocusOut = () => {
+      scheduleUpdate();
+      window.setTimeout(updateViewportVars, 120);
+    };
+
+    window.addEventListener('resize', scheduleUpdate);
+    window.addEventListener('orientationchange', scheduleUpdate);
+    viewport?.addEventListener('resize', scheduleUpdate);
+    viewport?.addEventListener('scroll', scheduleUpdate);
+    window.addEventListener('focusin', scheduleUpdate);
+    window.addEventListener('focusout', handleFocusOut);
 
     return () => {
-      window.removeEventListener('resize', updateViewportVars);
-      viewport?.removeEventListener('resize', updateViewportVars);
-      viewport?.removeEventListener('scroll', updateViewportVars);
+      window.removeEventListener('resize', scheduleUpdate);
+      window.removeEventListener('orientationchange', scheduleUpdate);
+      viewport?.removeEventListener('resize', scheduleUpdate);
+      viewport?.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('focusin', scheduleUpdate);
+      window.removeEventListener('focusout', handleFocusOut);
       document.documentElement.style.removeProperty('--keyboard-offset');
       document.documentElement.style.removeProperty('--app-height');
     };

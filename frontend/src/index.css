@@ -168,7 +168,15 @@ body {
 
 /* Safe area helpers */
 .safe-area-bottom {
-  padding-bottom: calc(env(safe-area-inset-bottom) + var(--keyboard-offset));
+  padding-bottom: env(safe-area-inset-bottom);
+  transform: translateY(calc(-1 * var(--keyboard-offset)));
+  transition: transform 140ms ease-out;
+  will-change: transform;
+}
+
+.chat-scroll-pad {
+  padding-bottom: calc(0.5rem + var(--keyboard-offset));
+  scroll-padding-bottom: calc(0.5rem + var(--keyboard-offset));
 }
 
 .safe-area-top {

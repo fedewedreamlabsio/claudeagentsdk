@@ -192,7 +192,7 @@ const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect, comp
         data-scrollable
         className={clsx(
           'scrollbar-thin scroll-native min-h-0 flex-1 space-y-2 overflow-y-auto',
-          compact ? 'px-2 py-2' : 'px-6 py-6 space-y-4'
+          compact ? 'px-2 py-2 chat-scroll-pad' : 'px-6 py-6 space-y-4'
         )}
       >
         {messages.length === 0 ? (
