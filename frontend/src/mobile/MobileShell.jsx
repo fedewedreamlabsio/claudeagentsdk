@@ -27,7 +27,7 @@ const MobileShell = () => {
   }, []);
 
   return (
-    <div className="mobile-shell flex flex-col bg-canvas text-white/90 no-overscroll">
+    <div className="mobile-shell flex flex-col bg-canvas text-white/90 no-overscroll ambient-glow">
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <Outlet />
       </main>

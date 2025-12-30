@@ -36,7 +36,10 @@ const MobileComposer = ({ onSend, disabled, isProcessing }) => {
 
   return (
     <div className="px-3 pb-2 pt-2 safe-area-bottom">
-      <div className="flex items-end gap-2 rounded-full glass-light pl-4 pr-1.5 py-1.5">
+      <div className={clsx(
+        'flex items-end gap-2 rounded-full glass-light pl-4 pr-1.5 py-1.5 transition-shadow duration-300',
+        isProcessing && 'glow-pulse'
+      )}>
         <textarea
           ref={textareaRef}
           rows={1}

@@ -49,7 +49,7 @@ const MobileChatInner = ({ workspaceId, workspaceName, userApiKey, loadingUserAp
 
   const statusColor = useMemo(() => {
     if (connectionStatus === 'connected') return 'bg-emerald-400';
-    if (connectionStatus === 'streaming') return 'bg-workspace-accent animate-pulse';
+    if (connectionStatus === 'streaming') return 'bg-accent glow-pulse';
     if (connectionStatus === 'connecting' || connectionStatus === 'loading') return 'bg-amber-400 animate-pulse';
     return 'bg-slate-500';
   }, [connectionStatus]);
