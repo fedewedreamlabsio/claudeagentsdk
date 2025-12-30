@@ -122,6 +122,15 @@ const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect, comp
     }
   }, []);
 
+  const scrollToBottom = useCallback(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    bottomRef.current?.scrollIntoView({ block: 'end' });
+    container.scrollTop = container.scrollHeight;
+    isAtBottomRef.current = true;
+    setIsAtBottom(true);
+  }, []);
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -132,27 +141,41 @@ const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect, comp
   }, [updateIsAtBottom]);
 
   useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-
-    const scrollToBottom = () => {
-      bottomRef.current?.scrollIntoView({ block: 'end' });
-      container.scrollTop = container.scrollHeight;
-    };
-
     if (!isAtBottomRef.current) return;
     scrollToBottom();
     const raf = window.requestAnimationFrame(scrollToBottom);
     return () => window.cancelAnimationFrame(raf);
-  }, [messages, isProcessing]);
+  }, [messages, isProcessing, scrollToBottom]);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    let raf = 0;
+
+    const scheduleSync = () => {
+      if (!isAtBottomRef.current) return;
+      if (raf) window.cancelAnimationFrame(raf);
+      raf = window.requestAnimationFrame(() => {
+        raf = 0;
+        scrollToBottom();
+      });
+    };
+
+    window.addEventListener('resize', scheduleSync);
+    window.addEventListener('orientationchange', scheduleSync);
+    viewport?.addEventListener('resize', scheduleSync);
+    viewport?.addEventListener('scroll', scheduleSync);
+
+    return () => {
+      window.removeEventListener('resize', scheduleSync);
+      window.removeEventListener('orientationchange', scheduleSync);
+      viewport?.removeEventListener('resize', scheduleSync);
+      viewport?.removeEventListener('scroll', scheduleSync);
+      if (raf) window.cancelAnimationFrame(raf);
+    };
+  }, [scrollToBottom]);
 
   const handleScrollToLatest = () => {
-    const container = containerRef.current;
-    if (!container) return;
-    bottomRef.current?.scrollIntoView({ block: 'end' });
-    container.scrollTop = container.scrollHeight;
-    isAtBottomRef.current = true;
-    setIsAtBottom(true);
+    scrollToBottom();
   };
 
   // Check if there's already a streaming message
