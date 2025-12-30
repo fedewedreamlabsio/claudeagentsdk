@@ -83,7 +83,7 @@ const MobileWorkspacesScreen = () => {
   }, [workspaces]);
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden">
+    <div className="mx-auto flex h-full w-full max-w-md flex-col overflow-hidden">
       <div className="border-b border-slate-800/30 px-4 py-4">
         <div className="flex items-center justify-between">
           <div>
@@ -103,7 +103,7 @@ const MobileWorkspacesScreen = () => {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto scroll-native px-3 py-3" data-scrollable>
+      <div className="flex-1 min-h-0 overflow-y-auto scroll-native px-3 py-3" data-scrollable>
         {isLoading ? (
           <div className="flex items-center justify-center gap-3 rounded-xl bg-slate-900/50 p-6 text-sm text-slate-400 animate-fade-in">
             <div className="h-5 w-5 animate-spin rounded-full border-2 border-slate-600 border-t-workspace-accent" />

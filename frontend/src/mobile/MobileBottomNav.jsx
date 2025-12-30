@@ -65,7 +65,7 @@ const MobileBottomNav = () => {
               type="button"
               onClick={() => handleTap(tab)}
               className={clsx(
-                'relative flex flex-1 flex-col items-center justify-center gap-0.5 px-2 py-1.5 text-[10px] tap-highlight',
+                'touch-target relative flex flex-1 flex-col items-center justify-center gap-0.5 px-2 py-2 text-[11px] tap-highlight',
                 active ? 'text-workspace-accent' : 'text-slate-500',
               )}
               aria-current={active ? 'page' : undefined}

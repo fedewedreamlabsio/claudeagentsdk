@@ -35,7 +35,7 @@ const MessageBubble = ({ message, compact }) => {
   const bubbleClasses = clsx(
     'rounded-xl text-sm leading-relaxed transition-all',
     // Width: full on mobile (compact), max-w-2xl on desktop
-    compact ? 'max-w-[85%] px-4 py-3' : 'max-w-2xl px-5 py-4',
+    compact ? 'max-w-[90%] px-4 py-3' : 'max-w-2xl px-5 py-4',
     {
       'ml-auto bg-workspace-accent text-white shadow-soft': isUser,
       'mr-auto bg-slate-800/60 text-slate-100 shadow-soft': isAssistant && !message.streaming,
@@ -130,7 +130,7 @@ const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect, comp
 
   return (
     <div className={clsx(
-      'flex min-h-0 flex-1 flex-col',
+      'flex min-h-0 h-full flex-1 flex-col',
       !compact && 'rounded-xl bg-slate-900/50 shadow-elevated'
     )}>
       {/* Header - hidden in compact mode */}
@@ -158,8 +158,8 @@ const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect, comp
         ref={containerRef}
         data-scrollable
         className={clsx(
-          'scrollbar-thin scroll-native flex-1 space-y-3 overflow-y-auto',
-          compact ? 'px-0 py-2' : 'px-6 py-6 space-y-4'
+          'scrollbar-thin scroll-native min-h-0 flex-1 space-y-3 overflow-y-auto',
+          compact ? 'px-3 py-3' : 'px-6 py-6 space-y-4'
         )}
       >
         {messages.length === 0 ? (

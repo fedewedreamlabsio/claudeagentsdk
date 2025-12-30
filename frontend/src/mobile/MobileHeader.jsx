@@ -69,8 +69,8 @@ const MobileHeader = () => {
     >
       <div className="mx-auto flex max-w-md items-center justify-between gap-3 px-3 py-2">
         <div className="min-w-0">
-          <div className="text-xs font-semibold text-slate-100">Claude Agent</div>
-          <div className="truncate text-[10px] text-slate-500">
+          <div className="text-sm font-semibold text-slate-100">Claude Agent</div>
+          <div className="truncate text-xs text-slate-500">
             {selectedWorkspaceName || (selectedWorkspaceId ? `Workspace ${selectedWorkspaceId}` : 'No workspace')}
           </div>
         </div>
@@ -78,7 +78,7 @@ const MobileHeader = () => {
         <button
           type="button"
           onClick={() => setShowAccount(true)}
-          className="flex h-8 items-center justify-center rounded-lg bg-slate-800/50 px-3 text-xs font-medium text-slate-300 btn-press"
+          className="touch-target flex items-center justify-center rounded-lg bg-slate-800/50 px-3 text-xs font-medium text-slate-300 btn-press"
         >
           <svg className="mr-1.5 h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
