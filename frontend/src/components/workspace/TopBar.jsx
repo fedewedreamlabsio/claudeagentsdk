@@ -2,7 +2,7 @@ import clsx from 'clsx';
 
 const STATUS_COLORS = {
   connected: 'bg-emerald-400',
-  streaming: 'bg-sky-400',
+  streaming: 'bg-workspace-accent',
   loading: 'bg-amber-400',
   connecting: 'bg-amber-400',
   disconnected: 'bg-slate-500',
@@ -29,24 +29,24 @@ const prettyStatus = (status) => {
 };
 
 const TopBar = ({ connectionStatus, totalCostUsd, userEmail, onLogout }) => (
-  <header className="sticky top-0 z-30 flex items-center justify-between gap-6 border-b border-slate-800 bg-slate-900/80 px-6 py-4 backdrop-blur">
+  <header className="sticky top-0 z-30 flex items-center justify-between gap-6 border-b border-slate-800/50 bg-surface-overlay px-6 py-4 backdrop-blur-xl">
     <div>
-      <h1 className="text-lg font-semibold text-slate-100">Claude Agent Workspace</h1>
-      <p className="text-sm text-slate-400">Agentic environment with live tooling feedback</p>
+      <h1 className="text-base font-semibold text-slate-100">Claude Agent Workspace</h1>
+      <p className="text-sm text-slate-500">Agentic environment with live tooling</p>
     </div>
 
-    <div className="flex items-center gap-6">
-      <div className="flex items-center gap-2 rounded-full bg-slate-800/70 px-3 py-1.5 text-sm text-slate-300">
+    <div className="flex items-center gap-4">
+      <div className="flex items-center gap-2 rounded-lg bg-slate-800/50 px-3 py-2 text-sm text-slate-300">
         <span
           aria-hidden="true"
           className={clsx('h-2 w-2 rounded-full', STATUS_COLORS[connectionStatus] || STATUS_COLORS.connected)}
         />
-        <span>{prettyStatus(connectionStatus)}</span>
+        <span className="font-medium">{prettyStatus(connectionStatus)}</span>
       </div>
 
-      <div className="flex items-center gap-2 rounded-full bg-slate-800/70 px-3 py-1.5 text-sm text-slate-300">
-        <span className="text-slate-400">Total cost</span>
-        <span className="font-semibold text-sky-300">${totalCostUsd.toFixed(4)}</span>
+      <div className="flex items-center gap-2 rounded-lg bg-slate-800/50 px-3 py-2 text-sm">
+        <span className="text-slate-500">Cost</span>
+        <span className="font-medium text-workspace-accent">${totalCostUsd.toFixed(4)}</span>
       </div>
 
       {userEmail && (
@@ -58,7 +58,7 @@ const TopBar = ({ connectionStatus, totalCostUsd, userEmail, onLogout }) => (
           <button
             type="button"
             onClick={onLogout}
-            className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-300 transition hover:border-rose-500 hover:text-rose-300"
+            className="rounded-lg bg-slate-800/50 px-3 py-2 text-sm font-medium text-slate-300 transition-colors hover:bg-rose-500/20 hover:text-rose-300"
           >
             Sign out
           </button>

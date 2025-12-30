@@ -76,7 +76,7 @@ const FileUpload = ({ workspaceId }) => {
 
   if (!workspaceId) {
     return (
-      <div className="rounded-lg border border-slate-800 bg-slate-900/40 p-4">
+      <div className="rounded-lg bg-slate-800/30 p-4">
         <p className="text-sm text-slate-500">Select a workspace to manage files</p>
       </div>
     );
@@ -85,10 +85,10 @@ const FileUpload = ({ workspaceId }) => {
   return (
     <div className="flex flex-col gap-4">
       <div
-        className={`rounded-lg border-2 border-dashed p-6 text-center transition-colors ${
+        className={`rounded-lg border-2 border-dashed p-5 text-center transition-all ${
           isDragging
-            ? 'border-sky-500 bg-sky-500/10'
-            : 'border-slate-700 bg-slate-900/40 hover:border-slate-600'
+            ? 'border-workspace-accent bg-workspace-accent/10'
+            : 'border-slate-700/50 bg-slate-800/30 hover:border-slate-600'
         }`}
         onDragEnter={handleDragEnter}
         onDragLeave={handleDragLeave}
@@ -104,7 +104,7 @@ const FileUpload = ({ workspaceId }) => {
         />
         <div className="flex flex-col items-center gap-2">
           <svg
-            className="h-10 w-10 text-slate-600"
+            className="h-8 w-8 text-slate-500"
             fill="none"
             stroke="currentColor"
             viewBox="0 0 24 24"
@@ -112,42 +112,42 @@ const FileUpload = ({ workspaceId }) => {
             <path
               strokeLinecap="round"
               strokeLinejoin="round"
-              strokeWidth={2}
+              strokeWidth={1.5}
               d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"
             />
           </svg>
-          <p className="text-sm font-medium text-slate-300">
-            Drag & drop files here or{' '}
+          <p className="text-sm text-slate-400">
+            Drop files or{' '}
             <button
               onClick={() => fileInputRef.current?.click()}
-              className="text-sky-400 hover:text-sky-300"
+              className="font-medium text-workspace-accent hover:text-workspace-accent/80"
             >
               browse
             </button>
           </p>
           {uploadMutation.isPending && (
-            <p className="text-xs text-sky-400">Uploading...</p>
+            <p className="text-xs text-workspace-accent">Uploading…</p>
           )}
         </div>
       </div>
 
-      <div className="rounded-lg border border-slate-800 bg-slate-900/40">
-        <div className="border-b border-slate-800 px-4 py-3">
-          <h3 className="text-sm font-semibold text-slate-300">
+      <div className="rounded-lg bg-slate-800/30">
+        <div className="border-b border-slate-800/50 px-4 py-3">
+          <h3 className="text-sm font-medium text-slate-300">
             Files ({files.length})
           </h3>
         </div>
-        <div className="max-h-60 overflow-y-auto">
+        <div className="scrollbar-thin max-h-60 overflow-y-auto">
           {isLoading ? (
-            <div className="p-4 text-sm text-slate-500">Loading files...</div>
+            <div className="p-4 text-sm text-slate-500">Loading files…</div>
           ) : files.length === 0 ? (
             <div className="p-4 text-sm text-slate-500">No files uploaded yet</div>
           ) : (
-            <div className="divide-y divide-slate-800">
+            <div className="divide-y divide-slate-800/50">
               {files.map((file) => (
                 <div
                   key={file.id}
-                  className="flex items-center justify-between px-4 py-3 hover:bg-slate-800/30"
+                  className="flex items-center justify-between px-4 py-3 transition-colors hover:bg-slate-800/40"
                 >
                   <div className="flex-1 overflow-hidden">
                     <div className="truncate text-sm font-medium text-slate-300">
@@ -161,7 +161,7 @@ const FileUpload = ({ workspaceId }) => {
                   <button
                     onClick={() => deleteMutation.mutate(file.id)}
                     disabled={deleteMutation.isPending}
-                    className="ml-3 rounded p-1.5 text-slate-500 hover:bg-red-500/10 hover:text-red-400 disabled:opacity-50"
+                    className="ml-3 rounded-md p-2 text-slate-500 transition-colors hover:bg-rose-500/10 hover:text-rose-400 disabled:opacity-50"
                     title="Delete file"
                   >
                     <svg
