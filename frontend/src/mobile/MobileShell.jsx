@@ -30,26 +30,35 @@ const MobileShell = () => {
 
   useEffect(() => {
     const viewport = window.visualViewport;
-    if (!viewport) return undefined;
+    const updateViewportVars = () => {
+      const appHeight = window.innerHeight;
+      document.documentElement.style.setProperty('--app-height', `${appHeight}px`);
 
-    const updateKeyboardOffset = () => {
-      const offset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+      if (!viewport) {
+        document.documentElement.style.setProperty('--keyboard-offset', '0px');
+        return;
+      }
+
+      const offset = Math.max(0, appHeight - viewport.height - viewport.offsetTop);
       document.documentElement.style.setProperty('--keyboard-offset', `${offset}px`);
     };
 
-    updateKeyboardOffset();
-    viewport.addEventListener('resize', updateKeyboardOffset);
-    viewport.addEventListener('scroll', updateKeyboardOffset);
+    updateViewportVars();
+    window.addEventListener('resize', updateViewportVars);
+    viewport?.addEventListener('resize', updateViewportVars);
+    viewport?.addEventListener('scroll', updateViewportVars);
 
     return () => {
-      viewport.removeEventListener('resize', updateKeyboardOffset);
-      viewport.removeEventListener('scroll', updateKeyboardOffset);
+      window.removeEventListener('resize', updateViewportVars);
+      viewport?.removeEventListener('resize', updateViewportVars);
+      viewport?.removeEventListener('scroll', updateViewportVars);
       document.documentElement.style.removeProperty('--keyboard-offset');
+      document.documentElement.style.removeProperty('--app-height');
     };
   }, []);
 
   return (
-    <div className="flex h-[100dvh] flex-col bg-surface-base text-slate-100 no-overscroll">
+    <div className="mobile-shell flex flex-col bg-surface-base text-slate-100 no-overscroll">
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <Outlet />
       </main>

@@ -97,7 +97,7 @@ const MobileChatInner = ({ workspaceId, workspaceName, userApiKey, loadingUserAp
   }
 
   return (
-    <div className="flex h-full w-full min-h-0 flex-col gap-2 px-2 pb-2 safe-area-top">
+    <div className="flex h-full w-full min-h-0 flex-col gap-2 px-2 pb-2 safe-area-top safe-area-x">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0 flex items-center gap-2">
           <div className="truncate text-xs font-semibold text-slate-100">{workspaceName || 'Workspace'}</div>

@@ -85,7 +85,7 @@ const MobileWorkspacesScreen = () => {
   }, [workspaces]);
 
   return (
-    <div className="flex h-full w-full min-h-0 flex-col gap-2 px-2 pb-2 safe-area-top">
+    <div className="flex h-full w-full min-h-0 flex-col gap-2 px-2 pb-2 safe-area-top safe-area-x">
       <div className="flex items-center justify-between">
         <div className="text-xs font-semibold text-slate-100">Workspaces</div>
         <div className="flex items-center gap-1">

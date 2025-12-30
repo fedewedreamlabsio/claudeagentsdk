@@ -7,6 +7,7 @@
 :root {
   color-scheme: dark;
   --keyboard-offset: 0px;
+  --app-height: 100dvh;
 }
 
 html {
@@ -21,6 +22,12 @@ body {
 
 #root {
   @apply min-h-screen;
+}
+
+.mobile-shell {
+  height: var(--app-height);
+  min-height: 100dvh;
+  width: 100%;
 }
 
 /* Refined scrollbar */
@@ -103,7 +110,8 @@ body {
 /* Smooth momentum scrolling */
 .scroll-native {
   -webkit-overflow-scrolling: touch;
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
+  overscroll-behavior: contain;
 }
 
 /* List item press state */
@@ -165,6 +173,11 @@ body {
 
 .safe-area-top {
   padding-top: calc(env(safe-area-inset-top) + 4px);
+}
+
+.safe-area-x {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }
 
 /* ========================================
