@@ -27,17 +27,22 @@ const CodeBlock = ({ children, className }) => {
   );
 };
 
-const MessageBubble = ({ message }) => {
+const MessageBubble = ({ message, compact }) => {
   const isUser = message.role === 'user';
   const isAssistant = message.role === 'assistant';
   const isSystem = message.role === 'system';
 
-  const bubbleClasses = clsx('max-w-2xl rounded-xl px-5 py-4 text-sm leading-relaxed transition-all', {
-    'ml-auto bg-workspace-accent text-white shadow-soft': isUser,
-    'mr-auto bg-slate-800/60 text-slate-100 shadow-soft': isAssistant && !message.streaming,
-    'mr-auto bg-workspace-accent/10 text-slate-100 animate-pulse-subtle': isAssistant && message.streaming,
-    'mx-auto bg-amber-500/10 text-amber-200/90 text-xs rounded-lg px-4 py-2': isSystem,
-  });
+  const bubbleClasses = clsx(
+    'rounded-xl text-sm leading-relaxed transition-all',
+    // Width: full on mobile (compact), max-w-2xl on desktop
+    compact ? 'max-w-[85%] px-4 py-3' : 'max-w-2xl px-5 py-4',
+    {
+      'ml-auto bg-workspace-accent text-white shadow-soft': isUser,
+      'mr-auto bg-slate-800/60 text-slate-100 shadow-soft': isAssistant && !message.streaming,
+      'mr-auto bg-workspace-accent/10 text-slate-100 animate-pulse-subtle': isAssistant && message.streaming,
+      'mx-auto bg-amber-500/10 text-amber-200/90 text-xs rounded-lg px-4 py-2': isSystem,
+    }
+  );
 
   const renderContent = () => {
     if (isAssistant) {
@@ -99,7 +104,7 @@ const MessageBubble = ({ message }) => {
   );
 };
 
-const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect }) => {
+const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect, compact = false }) => {
   const containerRef = useRef(null);
   const bottomRef = useRef(null);
 
@@ -124,36 +129,57 @@ const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect }) =>
   const showWorkingPlaceholder = isProcessing && !hasStreamingMessage;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col rounded-xl bg-slate-900/50 shadow-elevated">
-      <div className="flex items-center justify-between border-b border-slate-800/50 px-6 py-4">
-        <div>
-          <h2 className="text-sm font-medium text-slate-300">Conversation</h2>
-          <p className="text-xs text-slate-500">Live collaboration with Claude</p>
-        </div>
-        {(connectionStatus === 'disconnected' || connectionStatus === 'error') && (
-          <div className="flex items-center gap-3">
-            <span className="text-xs text-amber-400/90">Connection lost</span>
-            <button
-              type="button"
-              onClick={onReconnect}
-              className="rounded-lg bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 transition-colors hover:bg-amber-500/20"
-            >
-              Reconnect
-            </button>
+    <div className={clsx(
+      'flex min-h-0 flex-1 flex-col',
+      !compact && 'rounded-xl bg-slate-900/50 shadow-elevated'
+    )}>
+      {/* Header - hidden in compact mode */}
+      {!compact && (
+        <div className="flex items-center justify-between border-b border-slate-800/50 px-6 py-4">
+          <div>
+            <h2 className="text-sm font-medium text-slate-300">Conversation</h2>
+            <p className="text-xs text-slate-500">Live collaboration with Claude</p>
           </div>
+          {(connectionStatus === 'disconnected' || connectionStatus === 'error') && (
+            <div className="flex items-center gap-3">
+              <span className="text-xs text-amber-400/90">Connection lost</span>
+              <button
+                type="button"
+                onClick={onReconnect}
+                className="rounded-lg bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 transition-colors hover:bg-amber-500/20"
+              >
+                Reconnect
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      <div
+        ref={containerRef}
+        data-scrollable
+        className={clsx(
+          'scrollbar-thin scroll-native flex-1 space-y-3 overflow-y-auto',
+          compact ? 'px-0 py-2' : 'px-6 py-6 space-y-4'
         )}
-      </div>
-      <div ref={containerRef} className="scrollbar-thin flex-1 space-y-4 overflow-y-auto px-6 py-6">
+      >
         {messages.length === 0 ? (
-          <div className="mx-auto max-w-md rounded-xl bg-slate-800/30 px-6 py-8 text-center animate-fade-in">
-            <p className="text-sm text-slate-400">Start a conversation to see Claude craft plans, run tools, and stream responses.</p>
+          <div className={clsx(
+            'mx-auto rounded-xl bg-slate-800/30 text-center animate-fade-in',
+            compact ? 'max-w-xs px-4 py-6' : 'max-w-md px-6 py-8'
+          )}>
+            <p className="text-sm text-slate-400">
+              {compact ? 'Send a message to start.' : 'Start a conversation to see Claude craft plans, run tools, and stream responses.'}
+            </p>
           </div>
         ) : (
           <>
-            {messages.map((message) => <MessageBubble key={message.id} message={message} />)}
+            {messages.map((message) => <MessageBubble key={message.id} message={message} compact={compact} />)}
             {showWorkingPlaceholder && (
               <div className="flex w-full items-start justify-start animate-fade-in">
-                <div className="mr-auto max-w-2xl rounded-xl bg-workspace-accent/10 px-5 py-4 text-sm leading-relaxed text-slate-200">
+                <div className={clsx(
+                  'mr-auto rounded-xl bg-workspace-accent/10 text-sm leading-relaxed text-slate-200',
+                  compact ? 'max-w-[85%] px-4 py-3' : 'max-w-2xl px-5 py-4'
+                )}>
                   <div className="flex items-center gap-2">
                     <div className="h-2 w-2 rounded-full bg-workspace-accent animate-pulse-subtle" />
                     <span className="text-sm">Claude is working…</span>

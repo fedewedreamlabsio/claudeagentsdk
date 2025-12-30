@@ -130,12 +130,13 @@ const MobileChatInner = ({ workspaceId, workspaceName, userApiKey, loadingUserAp
       </div>
 
       {/* Chat area with native scrolling */}
-      <div className="min-h-0 flex-1">
+      <div className="min-h-0 flex-1 overflow-hidden rounded-2xl bg-slate-900/30">
         <ChatPanel
           messages={messages}
           isProcessing={isProcessing}
           connectionStatus={connectionStatus}
           onReconnect={reconnect}
+          compact
         />
       </div>
 

@@ -5,10 +5,10 @@ import MobileBottomNav from './MobileBottomNav.jsx';
 import MobileHeader from './MobileHeader.jsx';
 
 const MobileShell = () => {
-  // Prevent overscroll/bounce on iOS
+  // Lock viewport to prevent wiggle/bounce on mobile
   useEffect(() => {
-    document.body.style.overscrollBehavior = 'none';
-    document.documentElement.style.overscrollBehavior = 'none';
+    // Add mobile-app class to html element for CSS viewport locking
+    document.documentElement.classList.add('mobile-app');
 
     // Prevent pull-to-refresh on mobile browsers
     const preventPullToRefresh = (e) => {
@@ -24,8 +24,7 @@ const MobileShell = () => {
     document.addEventListener('touchmove', preventPullToRefresh, { passive: false });
 
     return () => {
-      document.body.style.overscrollBehavior = '';
-      document.documentElement.style.overscrollBehavior = '';
+      document.documentElement.classList.remove('mobile-app');
       document.removeEventListener('touchmove', preventPullToRefresh);
     };
   }, []);
