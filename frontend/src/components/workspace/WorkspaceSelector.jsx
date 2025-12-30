@@ -50,21 +50,21 @@ const WorkspaceSelector = ({ selectedWorkspaceId, onSelect }) => {
   return (
     <div className="flex flex-col gap-2 p-3">
       <div className="flex items-center justify-between">
-        <h2 className="px-2 text-xs font-medium text-slate-400">
+        <h2 className="px-2 text-xs font-medium text-white/50">
           Workspaces
         </h2>
         <button
           onClick={() => setShowCreateModal(true)}
-          className="rounded-md px-2 py-1 text-xs font-medium text-workspace-accent transition-colors hover:bg-workspace-accent/10"
+          className="rounded-lg px-2 py-1 text-xs font-medium text-accent transition-colors hover:bg-accent/10"
         >
           + New
         </button>
       </div>
 
       {isLoading ? (
-        <div className="px-2 py-3 text-sm text-slate-500">Loading…</div>
+        <div className="px-2 py-3 text-sm text-white/50">Loading…</div>
       ) : workspaces.length === 0 ? (
-        <div className="px-2 py-3 text-sm text-slate-500">
+        <div className="px-2 py-3 text-sm text-white/50">
           No workspaces yet. Create one to get started.
         </div>
       ) : (
@@ -72,10 +72,10 @@ const WorkspaceSelector = ({ selectedWorkspaceId, onSelect }) => {
           {workspaces.map((workspace) => (
             <div
               key={workspace.id}
-              className={`flex items-center justify-between rounded-lg px-2 py-2 text-left transition-colors ${
+              className={`flex items-center justify-between rounded-xl px-2 py-2 text-left transition-all ${
                 selectedWorkspaceId === workspace.id
-                  ? 'bg-workspace-accent/15 text-workspace-accent'
-                  : 'text-slate-300 hover:bg-slate-800/50'
+                  ? 'glass-light border-accent/30 text-accent'
+                  : 'text-white/80 hover:bg-white/5'
               }`}
             >
               <button
@@ -85,9 +85,9 @@ const WorkspaceSelector = ({ selectedWorkspaceId, onSelect }) => {
               >
                 <div className="font-medium truncate text-sm">{workspace.name}</div>
                 {workspace.description && (
-                  <div className="mt-0.5 text-xs text-slate-500 truncate">{workspace.description}</div>
+                  <div className="mt-0.5 text-xs text-white/40 truncate">{workspace.description}</div>
                 )}
-                <div className="mt-1 text-xs text-slate-600">
+                <div className="mt-1 text-xs text-white/30">
                   {workspace.file_count} file{workspace.file_count !== 1 ? 's' : ''}
                 </div>
               </button>
@@ -99,7 +99,7 @@ const WorkspaceSelector = ({ selectedWorkspaceId, onSelect }) => {
                     deleteMutation.mutate(workspace.id);
                   }
                 }}
-                className="ml-1 rounded-md p-2 text-slate-500 transition-colors hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-50"
+                className="ml-1 rounded-lg p-2 text-white/40 transition-colors hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-50"
                 title="Delete workspace"
                 disabled={deleteMutation.isPending}
               >
@@ -123,23 +123,23 @@ const WorkspaceSelector = ({ selectedWorkspaceId, onSelect }) => {
       )}
 
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-fade-in">
-          <div className="w-full max-w-md rounded-xl bg-slate-900 p-6 shadow-floating animate-slide-up">
-            <h3 className="mb-4 text-base font-semibold text-slate-100">Create Workspace</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-md animate-fade-in">
+          <div className="w-full max-w-md rounded-2xl glass-gradient p-6 animate-slide-up">
+            <h3 className="mb-4 text-base font-semibold text-white/90">Create Workspace</h3>
             <form onSubmit={handleCreate}>
               <div className="mb-4">
-                <label className="mb-2 block text-sm font-medium text-slate-300">Name</label>
+                <label className="mb-2 block text-sm font-medium text-white/70">Name</label>
                 <input
                   type="text"
                   value={newWorkspaceName}
                   onChange={(e) => setNewWorkspaceName(e.target.value)}
                   placeholder="My Workspace"
-                  className="w-full rounded-lg border border-slate-700/50 bg-slate-800/50 px-4 py-2.5 text-slate-100 placeholder-slate-500 transition-colors focus:border-workspace-accent/50 focus:outline-none"
+                  className="w-full rounded-xl glass-subtle px-4 py-2.5 text-white/90 placeholder:text-white/40 transition-colors focus:bg-white/[0.06] focus:outline-none"
                   autoFocus
                 />
               </div>
               <div className="mb-6">
-                <label className="mb-2 block text-sm font-medium text-slate-300">
+                <label className="mb-2 block text-sm font-medium text-white/70">
                   Description (optional)
                 </label>
                 <textarea
@@ -147,7 +147,7 @@ const WorkspaceSelector = ({ selectedWorkspaceId, onSelect }) => {
                   onChange={(e) => setNewWorkspaceDesc(e.target.value)}
                   placeholder="What this workspace is for..."
                   rows={3}
-                  className="w-full rounded-lg border border-slate-700/50 bg-slate-800/50 px-4 py-2.5 text-slate-100 placeholder-slate-500 transition-colors focus:border-workspace-accent/50 focus:outline-none"
+                  className="w-full rounded-xl glass-subtle px-4 py-2.5 text-white/90 placeholder:text-white/40 transition-colors focus:bg-white/[0.06] focus:outline-none"
                 />
               </div>
               <div className="flex justify-end gap-3">
@@ -158,14 +158,14 @@ const WorkspaceSelector = ({ selectedWorkspaceId, onSelect }) => {
                     setNewWorkspaceName('');
                     setNewWorkspaceDesc('');
                   }}
-                  className="rounded-lg px-4 py-2.5 text-sm font-medium text-slate-300 transition-colors hover:bg-slate-800"
+                  className="rounded-xl px-4 py-2.5 text-sm font-medium text-white/70 transition-colors hover:bg-white/10"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={!newWorkspaceName.trim() || createMutation.isPending}
-                  className="rounded-lg bg-workspace-accent px-4 py-2.5 text-sm font-medium text-white shadow-soft transition-all hover:bg-workspace-accent/90 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-white shadow-accent-glow transition-all hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
                 >
                   {createMutation.isPending ? 'Creating…' : 'Create'}
                 </button>
