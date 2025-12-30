@@ -4,39 +4,47 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['"Inter"', 'system-ui', 'sans-serif'],
-        mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
+        sans: ['"Geist"', 'system-ui', '-apple-system', 'sans-serif'],
+        mono: ['"Geist Mono"', '"JetBrains Mono"', 'ui-monospace', 'monospace'],
       },
       colors: {
-        // Base dark canvas
+        // Rich charcoal base - deep, premium black
         canvas: {
-          DEFAULT: '#0a0f1a',
-          deep: '#060a12',
+          DEFAULT: '#0a0a0a',
+          deep: '#050505',
+          elevated: '#141414',
         },
-        // Glass surfaces - translucent layers
+        // Glass surfaces - subtle translucent layers
         glass: {
-          light: 'rgba(255, 255, 255, 0.08)',
-          DEFAULT: 'rgba(255, 255, 255, 0.05)',
-          dark: 'rgba(0, 0, 0, 0.3)',
-          border: 'rgba(255, 255, 255, 0.1)',
-          'border-light': 'rgba(255, 255, 255, 0.15)',
+          light: 'rgba(255, 255, 255, 0.06)',
+          DEFAULT: 'rgba(255, 255, 255, 0.03)',
+          dark: 'rgba(0, 0, 0, 0.4)',
+          border: 'rgba(255, 255, 255, 0.08)',
+          'border-light': 'rgba(255, 255, 255, 0.12)',
         },
-        // Accent with gradient support
+        // Pure white text hierarchy
+        text: {
+          primary: 'rgba(255, 255, 255, 0.95)',
+          secondary: 'rgba(255, 255, 255, 0.70)',
+          muted: 'rgba(255, 255, 255, 0.50)',
+          subtle: 'rgba(255, 255, 255, 0.35)',
+        },
+        // Accent - slightly cooler blue
         accent: {
-          DEFAULT: '#60A5FA',
-          light: '#93C5FD',
-          glow: 'rgba(96, 165, 250, 0.4)',
+          DEFAULT: '#3B82F6',
+          light: '#60A5FA',
+          glow: 'rgba(59, 130, 246, 0.35)',
         },
         // Legacy support
         workspace: {
-          bg: '#0a0f1a',
-          panel: '#111827',
-          accent: '#60A5FA',
+          bg: '#0a0a0a',
+          panel: '#141414',
+          accent: '#3B82F6',
         },
         surface: {
-          base: '#0a0f1a',
-          elevated: 'rgba(255, 255, 255, 0.05)',
-          overlay: 'rgba(10, 15, 26, 0.9)',
+          base: '#0a0a0a',
+          elevated: 'rgba(255, 255, 255, 0.03)',
+          overlay: 'rgba(10, 10, 10, 0.95)',
         },
       },
       boxShadow: {
@@ -47,7 +55,7 @@ export default {
         'glass': '0 4px 24px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.1)',
         'glass-lg': '0 8px 40px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.1)',
         'inner-glow': 'inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 -1px 0 rgba(255, 255, 255, 0.05)',
-        'accent-glow': '0 0 20px rgba(96, 165, 250, 0.3)',
+        'accent-glow': '0 0 20px rgba(59, 130, 246, 0.25)',
       },
       backgroundImage: {
         'glass-gradient': 'linear-gradient(to bottom, rgba(255,255,255,0.1), rgba(255,255,255,0.02))',
