@@ -22,7 +22,7 @@ describe('UserApiKeyPanel', () => {
   it('saves a key via API', async () => {
     renderWithClient(<UserApiKeyPanel />);
 
-    await screen.findByText(/workspace chats cannot start/i);
+    await screen.findByText(/no key saved/i);
 
     const textarea = screen.getByPlaceholderText(/sk-ant/i);
     fireEvent.change(textarea, { target: { value: 'sk-ant-abcdef' } });

@@ -40,16 +40,16 @@ describe('WorkspacePluginsPanel', () => {
 
     expect(await screen.findByText('demo-plugin')).toBeInTheDocument();
     expect(screen.getByText(/Demo plugin/i)).toBeInTheDocument();
-    expect(await screen.findByText('Core MCP Servers')).toBeInTheDocument();
+    expect(await screen.findByText('MCP Servers')).toBeInTheDocument();
     expect(screen.getByText('https://api.example')).toBeInTheDocument();
   });
 
   it('submits MCP snippet', async () => {
     renderWithClient(<WorkspacePluginsPanel workspaceId="workspace-1" />);
 
-    const textarea = await screen.findByPlaceholderText(/n8n-mcp/i);
+    const textarea = await screen.findByPlaceholderText(/server-name/i);
     fireEvent.change(textarea, { target: { value: '{"demo-mcp": { "url": "https://demo" }}' } });
-    const submitButton = screen.getByRole('button', { name: /Save MCP config/i });
+    const submitButton = screen.getByRole('button', { name: /Save/i });
     fireEvent.click(submitButton);
 
     await waitFor(() => {

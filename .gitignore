@@ -1,4 +1,5 @@
 *.db
+.tmp/
 .claude/
 .claude/*.local.json
 .claude/settings.local.json

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
 import ReactMarkdown from 'react-markdown';
 import { Highlight, themes } from 'prism-react-renderer';
@@ -107,6 +107,29 @@ const MessageBubble = ({ message, compact }) => {
 const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect, compact = false }) => {
   const containerRef = useRef(null);
   const bottomRef = useRef(null);
+  const [isAtBottom, setIsAtBottom] = useState(true);
+  const isAtBottomRef = useRef(true);
+
+  const updateIsAtBottom = useCallback(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const threshold = 48;
+    const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
+    const nextAtBottom = distanceFromBottom <= threshold;
+    if (nextAtBottom !== isAtBottomRef.current) {
+      isAtBottomRef.current = nextAtBottom;
+      setIsAtBottom(nextAtBottom);
+    }
+  }, []);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    updateIsAtBottom();
+    const onScroll = () => updateIsAtBottom();
+    container.addEventListener('scroll', onScroll, { passive: true });
+    return () => container.removeEventListener('scroll', onScroll);
+  }, [updateIsAtBottom]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -117,10 +140,20 @@ const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect, comp
       container.scrollTop = container.scrollHeight;
     };
 
+    if (!isAtBottomRef.current) return;
     scrollToBottom();
     const raf = window.requestAnimationFrame(scrollToBottom);
     return () => window.cancelAnimationFrame(raf);
   }, [messages, isProcessing]);
+
+  const handleScrollToLatest = () => {
+    const container = containerRef.current;
+    if (!container) return;
+    bottomRef.current?.scrollIntoView({ block: 'end' });
+    container.scrollTop = container.scrollHeight;
+    isAtBottomRef.current = true;
+    setIsAtBottom(true);
+  };
 
   // Check if there's already a streaming message
   const hasStreamingMessage = messages.some(m => m.streaming);
@@ -130,7 +163,7 @@ const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect, comp
 
   return (
     <div className={clsx(
-      'flex min-h-0 h-full flex-1 flex-col',
+      'relative flex min-h-0 h-full flex-1 flex-col',
       !compact && 'rounded-xl bg-slate-900/50 shadow-elevated'
     )}>
       {/* Header - hidden in compact mode */}
@@ -191,6 +224,18 @@ const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect, comp
           </>
         )}
       </div>
+      {compact && !isAtBottom && messages.length > 0 && (
+        <button
+          type="button"
+          onClick={handleScrollToLatest}
+          className="btn-press absolute bottom-3 right-3 flex items-center gap-1.5 rounded-full bg-slate-900/80 px-3 py-2 text-[11px] font-medium text-slate-100 shadow-soft backdrop-blur"
+        >
+          <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 14l-7 7-7-7M12 21V3" />
+          </svg>
+          Latest
+        </button>
+      )}
     </div>
   );
 };

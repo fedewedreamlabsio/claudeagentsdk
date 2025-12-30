@@ -54,8 +54,9 @@ const MobileAccountSheet = ({ open, onClose }) => {
         aria-label="Close account panel"
       />
       <div
+        data-scrollable
         className={clsx(
-          'sheet-container absolute bottom-0 left-0 right-0 mx-auto w-full rounded-t-3xl bg-slate-900 p-5 shadow-floating',
+          'sheet-container scroll-native absolute bottom-0 left-0 right-0 mx-auto w-full max-h-[85dvh] overflow-y-auto rounded-t-3xl bg-slate-900 p-5 shadow-floating',
           sheetClosing ? 'animate-slide-down' : 'animate-slide-up-sheet'
         )}
         style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 24px)' }}
