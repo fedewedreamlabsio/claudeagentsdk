@@ -2,32 +2,29 @@ import { useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 
 const MobileShell = () => {
-  // Lock viewport to prevent wiggle/bounce on mobile
   useEffect(() => {
-    // Add mobile-app class to html element for CSS viewport locking
     document.documentElement.classList.add('mobile-app');
 
-    // Prevent pull-to-refresh on mobile browsers
-    const preventPullToRefresh = (e) => {
-      if (e.touches.length > 1) return;
-      const editable = e.target.closest('input, textarea, [contenteditable="true"]');
-      if (editable) return;
-      const scrollable = e.target.closest('.scroll-native, [data-scrollable]');
-      if (!scrollable) {
-        if (window.scrollY === 0 && e.touches[0].clientY > 0) {
-          e.preventDefault();
-        }
-      }
+    // Use visualViewport.height directly - this IS the visible area on iOS
+    const viewport = window.visualViewport;
+
+    const updateHeight = () => {
+      const height = viewport?.height ?? window.innerHeight;
+      document.documentElement.style.setProperty('--vh', `${height}px`);
     };
 
-    document.addEventListener('touchmove', preventPullToRefresh, { passive: false });
+    updateHeight();
+
+    viewport?.addEventListener('resize', updateHeight);
+    window.addEventListener('resize', updateHeight);
 
     return () => {
       document.documentElement.classList.remove('mobile-app');
-      document.removeEventListener('touchmove', preventPullToRefresh);
+      viewport?.removeEventListener('resize', updateHeight);
+      window.removeEventListener('resize', updateHeight);
+      document.documentElement.style.removeProperty('--vh');
     };
   }, []);
-
 
   return (
     <div className="mobile-shell flex flex-col bg-surface-base text-slate-100 no-overscroll">

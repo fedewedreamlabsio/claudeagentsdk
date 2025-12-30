@@ -23,10 +23,8 @@ body {
 }
 
 .mobile-shell {
-  height: 100dvh;
+  height: var(--vh, 100dvh);
   width: 100%;
-  display: flex;
-  flex-direction: column;
 }
 
 /* Refined scrollbar */
@@ -184,15 +182,16 @@ body {
 }
 
 /* ========================================
-   MOBILE APP - allow iOS natural keyboard behavior
+   MOBILE APP - use visualViewport height for iOS keyboard
    ======================================== */
 html.mobile-app,
 html.mobile-app body {
-  height: 100dvh;
+  height: var(--vh, 100dvh);
   background-color: #0c1222;
-  overscroll-behavior-y: none;
+  overflow: hidden;
 }
 
 html.mobile-app #root {
-  height: 100dvh;
+  height: var(--vh, 100dvh);
+  overflow: hidden;
 }
