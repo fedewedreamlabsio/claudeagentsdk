@@ -8,11 +8,11 @@ export default {
         mono: ['"Geist Mono"', '"JetBrains Mono"', 'ui-monospace', 'monospace'],
       },
       colors: {
-        // Rich charcoal base - deep, premium black
+        // True black base - OLED-friendly
         canvas: {
-          DEFAULT: '#0a0a0a',
-          deep: '#050505',
-          elevated: '#141414',
+          DEFAULT: '#000000',
+          deep: '#000000',
+          elevated: '#0a0a0a',
         },
         // Glass surfaces - subtle translucent layers
         glass: {
@@ -37,14 +37,14 @@ export default {
         },
         // Legacy support
         workspace: {
-          bg: '#0a0a0a',
-          panel: '#141414',
+          bg: '#000000',
+          panel: '#0a0a0a',
           accent: '#3B82F6',
         },
         surface: {
-          base: '#0a0a0a',
-          elevated: 'rgba(255, 255, 255, 0.03)',
-          overlay: 'rgba(10, 10, 10, 0.95)',
+          base: '#000000',
+          elevated: 'rgba(255, 255, 255, 0.02)',
+          overlay: 'rgba(0, 0, 0, 0.95)',
         },
       },
       boxShadow: {

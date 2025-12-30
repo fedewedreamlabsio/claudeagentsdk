@@ -45,12 +45,12 @@
 
 :root {
   color-scheme: dark;
-  --glass-blur: 20px;
-  --glass-saturation: 120%;
+  --glass-blur: 12px;
+  --glass-saturation: 100%;
 }
 
 html {
-  background-color: #0a0a0a;
+  background-color: #000000;
   height: 100%;
 }
 
@@ -95,47 +95,38 @@ body {
    GLASS MORPHISM SYSTEM
    ======================================== */
 
-/* Base glass panel */
+/* Base glass panel - minimal, clean */
 .glass {
-  background: rgba(255, 255, 255, 0.03);
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 /* Glass with gradient overlay for depth */
 .glass-gradient {
   background: linear-gradient(
     to bottom,
-    rgba(255, 255, 255, 0.05) 0%,
+    rgba(255, 255, 255, 0.03) 0%,
     rgba(255, 255, 255, 0.01) 100%
   );
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow:
-    0 4px 24px rgba(0, 0, 0, 0.4),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.5);
 }
 
 /* Lighter glass for elevated elements */
 .glass-light {
-  background: rgba(255, 255, 255, 0.05);
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 /* Subtle glass for inputs/interactive */
 .glass-subtle {
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.015);
+  border: 1px solid rgba(255, 255, 255, 0.04);
 }
 
 .glass-subtle:focus-within {
-  background: rgba(255, 255, 255, 0.04);
-  border-color: rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(255, 255, 255, 0.08);
 }
 
 /* Legacy support */
@@ -279,7 +270,7 @@ html.mobile-app body {
   height: var(--vh, 100dvh);
   width: 100%;
   max-width: 100vw;
-  background-color: #0a0a0a;
+  background-color: #000000;
   overflow-x: hidden;
   overflow-y: hidden;
 }
@@ -295,7 +286,7 @@ html.mobile-app #root {
    AMBIENT GLOW EFFECTS
    ======================================== */
 
-/* Subtle animated gradient orbs for premium depth */
+/* Very subtle ambient glow - barely visible depth */
 .ambient-glow {
   position: relative;
 }
@@ -307,10 +298,10 @@ html.mobile-app #root {
   left: -10%;
   width: 50%;
   height: 50%;
-  background: radial-gradient(circle, rgba(59, 130, 246, 0.04) 0%, transparent 70%);
-  filter: blur(80px);
+  background: radial-gradient(circle, rgba(59, 130, 246, 0.02) 0%, transparent 60%);
+  filter: blur(100px);
   pointer-events: none;
-  animation: ambientFloat 25s ease-in-out infinite;
+  animation: ambientFloat 30s ease-in-out infinite;
 }
 
 .ambient-glow::after {
@@ -320,10 +311,10 @@ html.mobile-app #root {
   right: -10%;
   width: 40%;
   height: 40%;
-  background: radial-gradient(circle, rgba(99, 102, 241, 0.03) 0%, transparent 70%);
-  filter: blur(70px);
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.015) 0%, transparent 60%);
+  filter: blur(100px);
   pointer-events: none;
-  animation: ambientFloat 30s ease-in-out infinite reverse;
+  animation: ambientFloat 35s ease-in-out infinite reverse;
 }
 
 @keyframes ambientFloat {
