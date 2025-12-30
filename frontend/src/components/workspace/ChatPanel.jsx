@@ -33,14 +33,18 @@ const MessageBubble = ({ message, compact }) => {
   const isSystem = message.role === 'system';
 
   const bubbleClasses = clsx(
-    'rounded-xl text-sm leading-relaxed transition-all',
+    'rounded-2xl text-sm leading-relaxed transition-all',
     // Width: full on mobile (compact), max-w-2xl on desktop
-    compact ? 'max-w-[92%] px-3 py-2.5' : 'max-w-2xl px-5 py-4',
+    compact ? 'max-w-[88%] px-3.5 py-2.5' : 'max-w-2xl px-5 py-4',
     {
-      'ml-auto bg-workspace-accent text-white shadow-soft': isUser,
-      'mr-auto bg-slate-800/60 text-slate-100 shadow-soft': isAssistant && !message.streaming,
-      'mr-auto bg-workspace-accent/10 text-slate-100 animate-pulse-subtle': isAssistant && message.streaming,
-      'mx-auto bg-amber-500/10 text-amber-200/90 text-xs rounded-lg px-4 py-2': isSystem,
+      // User: accent gradient with glow
+      'ml-auto bg-accent text-white shadow-accent-glow': isUser,
+      // Assistant: glass effect
+      'mr-auto glass text-white/90': isAssistant && !message.streaming,
+      // Streaming: subtle pulse with glass
+      'mr-auto glass text-white/90 animate-pulse-subtle': isAssistant && message.streaming,
+      // System: subtle warning glass
+      'mx-auto bg-amber-500/10 border border-amber-500/20 text-amber-200/90 text-xs rounded-xl px-4 py-2': isSystem,
     }
   );
 

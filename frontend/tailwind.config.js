@@ -8,21 +8,51 @@ export default {
         mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
       },
       colors: {
+        // Base dark canvas
+        canvas: {
+          DEFAULT: '#0a0f1a',
+          deep: '#060a12',
+        },
+        // Glass surfaces - translucent layers
+        glass: {
+          light: 'rgba(255, 255, 255, 0.08)',
+          DEFAULT: 'rgba(255, 255, 255, 0.05)',
+          dark: 'rgba(0, 0, 0, 0.3)',
+          border: 'rgba(255, 255, 255, 0.1)',
+          'border-light': 'rgba(255, 255, 255, 0.15)',
+        },
+        // Accent with gradient support
+        accent: {
+          DEFAULT: '#60A5FA',
+          light: '#93C5FD',
+          glow: 'rgba(96, 165, 250, 0.4)',
+        },
+        // Legacy support
         workspace: {
-          bg: '#0C1222',
+          bg: '#0a0f1a',
           panel: '#111827',
           accent: '#60A5FA',
         },
         surface: {
-          base: '#0C1222',
-          elevated: 'rgba(30, 41, 59, 0.5)',
-          overlay: 'rgba(15, 23, 42, 0.95)',
+          base: '#0a0f1a',
+          elevated: 'rgba(255, 255, 255, 0.05)',
+          overlay: 'rgba(10, 15, 26, 0.9)',
         },
       },
       boxShadow: {
-        'soft': '0 1px 2px rgba(0, 0, 0, 0.2)',
-        'elevated': '0 4px 12px rgba(0, 0, 0, 0.25)',
-        'floating': '0 8px 24px rgba(0, 0, 0, 0.35)',
+        'soft': '0 1px 2px rgba(0, 0, 0, 0.3)',
+        'elevated': '0 4px 16px rgba(0, 0, 0, 0.4)',
+        'floating': '0 8px 32px rgba(0, 0, 0, 0.5)',
+        // Glass-specific shadows
+        'glass': '0 4px 24px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.1)',
+        'glass-lg': '0 8px 40px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.1)',
+        'inner-glow': 'inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 -1px 0 rgba(255, 255, 255, 0.05)',
+        'accent-glow': '0 0 20px rgba(96, 165, 250, 0.3)',
+      },
+      backgroundImage: {
+        'glass-gradient': 'linear-gradient(to bottom, rgba(255,255,255,0.1), rgba(255,255,255,0.02))',
+        'accent-gradient': 'linear-gradient(135deg, #60A5FA 0%, #3B82F6 100%)',
+        'glow-radial': 'radial-gradient(ellipse at center, rgba(96,165,250,0.15) 0%, transparent 70%)',
       },
       animation: {
         'fade-in': 'fadeIn 200ms ease-out',
