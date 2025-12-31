@@ -67,6 +67,54 @@ export default async function handler(req, res) {
   const run = await fetchJson(backendUrl(`/api/runs/${runId}/internal`), { headers });
   let sandbox;
   let reusedSandbox = false;
+  let sandboxRetry = false;
+
+  const createSandbox = async () => Sandbox.create({
+    resources: { vcpus },
+    timeout: ms(timeout),
+    runtime: 'node22',
+  });
+
+  const persistSandboxId = async () => fetch(backendUrl(`/api/runs/${runId}/status`), {
+    method: 'POST',
+    headers: {
+      ...headers,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ status: 'running', sandbox_id: sandbox.sandboxId }),
+  }).catch(() => null);
+
+  const logRunnerEvent = async (content) => fetch(backendUrl(`/api/runs/${runId}/events`), {
+    method: 'POST',
+    headers: {
+      ...headers,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ events: [{ type: 'log', payload: { content } }] }),
+  }).catch(() => null);
+
+  const isSandboxGone = (error) => {
+    const status = error?.status || error?.statusCode || error?.code;
+    if (status === 404 || status === 410) return true;
+    const message = String(error?.message || '');
+    return /(?:^|\s)(404|410)(?:\s|$)/.test(message) || /gone/i.test(message);
+  };
+
+  const writeSandboxFiles = async (files, fallbackFiles = files) => {
+    try {
+      await sandbox.writeFiles(files);
+    } catch (error) {
+      if (sandboxRetry || !isSandboxGone(error)) {
+        throw error;
+      }
+      sandboxRetry = true;
+      await logRunnerEvent('Sandbox expired. Recreating sandbox...\n');
+      sandbox = await createSandbox();
+      reusedSandbox = false;
+      await persistSandboxId();
+      await sandbox.writeFiles(fallbackFiles);
+    }
+  };
 
   if (run.sandbox_id) {
     try {
@@ -78,22 +126,11 @@ export default async function handler(req, res) {
   }
 
   if (!sandbox) {
-    sandbox = await Sandbox.create({
-      resources: { vcpus },
-      timeout: ms(timeout),
-      runtime: 'node22',
-    });
+    sandbox = await createSandbox();
   }
 
   // Persist sandbox_id for future runs (best-effort).
-  await fetch(backendUrl(`/api/runs/${runId}/status`), {
-    method: 'POST',
-    headers: {
-      ...headers,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ status: 'running', sandbox_id: sandbox.sandboxId }),
-  }).catch(() => null);
+  await persistSandboxId();
 
   let shouldStopSandbox = true;
 
@@ -107,7 +144,7 @@ export default async function handler(req, res) {
 
     const snapshotBytes = Buffer.from(await snapshotResp.arrayBuffer());
 
-    await sandbox.writeFiles([
+    await writeSandboxFiles([
       { path: '/vercel/sandbox/workspace.zip', content: snapshotBytes },
     ]);
 
@@ -519,10 +556,17 @@ main().catch(async (error) => {
 });
 `;
 
-    await sandbox.writeFiles([
-      { path: '/vercel/sandbox/run-agent.mjs', content: Buffer.from(runAgentScript) },
-      { path: '/vercel/sandbox/bootstrap.mjs', content: Buffer.from(bootstrapScript) },
-    ]);
+    await writeSandboxFiles(
+      [
+        { path: '/vercel/sandbox/run-agent.mjs', content: Buffer.from(runAgentScript) },
+        { path: '/vercel/sandbox/bootstrap.mjs', content: Buffer.from(bootstrapScript) },
+      ],
+      [
+        { path: '/vercel/sandbox/workspace.zip', content: snapshotBytes },
+        { path: '/vercel/sandbox/run-agent.mjs', content: Buffer.from(runAgentScript) },
+        { path: '/vercel/sandbox/bootstrap.mjs', content: Buffer.from(bootstrapScript) },
+      ],
+    );
 
     // Best-effort: let the user know the runner was invoked.
     await fetch(backendUrl(`/api/runs/${runId}/events`), {
