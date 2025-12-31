@@ -448,16 +448,6 @@ const WorkspacePageNew = () => {
                   type="button"
                   onClick={() => setRightSidebarCollapsed(false)}
                   className="flex h-10 w-10 items-center justify-center rounded-xl text-white/50 transition-colors hover:bg-white/10 hover:text-white/80"
-                  title="Expand tools (⌘])"
-                >
-                  <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRightSidebarCollapsed(false)}
-                  className="mt-2 flex h-10 w-10 items-center justify-center rounded-xl text-white/50 transition-colors hover:bg-white/10 hover:text-white/80"
                   title="Expand settings (⌘])"
                 >
                   <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -471,7 +461,7 @@ const WorkspacePageNew = () => {
             <aside
               className={clsx(
                 'sticky top-[76px] relative flex h-[calc(100vh-76px)] flex-shrink-0 flex-col gap-4 border-l border-glass-border glass transition-all duration-300 ease-in-out',
-                rightSidebarCollapsed ? 'w-0 overflow-hidden border-l-0 p-0' : 'w-80 overflow-y-auto p-5'
+                rightSidebarCollapsed ? 'w-0 overflow-hidden border-l-0 p-0' : 'w-[360px] overflow-y-auto p-5'
               )}
             >
               <SidebarToggle
@@ -480,7 +470,7 @@ const WorkspacePageNew = () => {
                 side="right"
                 label="tools"
               />
-              <div className={clsx('flex flex-col gap-4', rightSidebarCollapsed ? 'opacity-0 w-0' : 'min-w-[300px]')}>
+              <div className={clsx('flex flex-col gap-4', rightSidebarCollapsed ? 'opacity-0 w-0' : 'min-w-[320px]')}>
                 <ToolTimeline events={toolEvents} />
                 <WorkspacePluginsPanel workspaceId={singleWorkspaceId} />
                 <UserApiKeyPanel />

@@ -236,19 +236,6 @@ const ChatPanel = ({
           compact ? 'px-2 py-2 chat-scroll-pad' : 'px-6 py-6 space-y-4'
         )}
       >
-        {runnerStatus && (
-          <div
-            className={clsx(
-              'mx-auto rounded-xl bg-slate-800/60 text-slate-200 animate-fade-in',
-              compact ? 'max-w-[90%] px-3 py-2 text-[11px]' : 'max-w-xl px-4 py-3 text-xs'
-            )}
-          >
-            <div className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
-              <span>{runnerStatus}</span>
-            </div>
-          </div>
-        )}
         {messages.length === 0 ? (
           <div className={clsx(
             'mx-auto rounded-xl bg-slate-800/30 text-center animate-fade-in',
@@ -271,6 +258,11 @@ const ChatPanel = ({
                     <div className="h-2 w-2 rounded-full bg-workspace-accent animate-pulse-subtle" />
                     <span className="text-sm">Claude is working…</span>
                   </div>
+                  {runnerStatus && (
+                    <div className="mt-1 text-xs text-slate-300/80">
+                      {runnerStatus}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
