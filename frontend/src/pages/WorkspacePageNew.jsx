@@ -11,6 +11,7 @@ import Composer from '../components/workspace/Composer.jsx';
 import FileUpload from '../components/workspace/FileUpload.jsx';
 import ToolTimeline from '../components/workspace/ToolTimeline.jsx';
 import TopBar from '../components/workspace/TopBar.jsx';
+import WorkspaceTile from '../components/workspace/WorkspaceTile.jsx';
 import WorkspaceSelector from '../components/workspace/WorkspaceSelector.jsx';
 import WorkspacePluginsPanel from '../components/workspace/WorkspacePluginsPanel.jsx';
 import UserApiKeyPanel from '../components/settings/UserApiKeyPanel.jsx';
@@ -56,6 +57,10 @@ const WorkspacePageNew = () => {
     null;
 
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(null);
+  const [selectedWorkspaceIds, setSelectedWorkspaceIds] = useState([]);
+  const [focusedWorkspaceId, setFocusedWorkspaceId] = useState(null);
+  const [tileMetrics, setTileMetrics] = useState({});
+  const [isGodMode, setIsGodMode] = useState(false);
   const [leftSidebarCollapsed, setLeftSidebarCollapsed] = useState(false);
   const [rightSidebarCollapsed, setRightSidebarCollapsed] = useState(false);
 
@@ -78,16 +83,83 @@ const WorkspacePageNew = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleKeyDown]);
 
+  const handleToggleGodMode = () => {
+    if (!isGodMode) {
+      setIsGodMode(true);
+      setSelectedWorkspaceIds((prev) =>
+        prev.length ? prev : selectedWorkspaceId ? [selectedWorkspaceId] : []
+      );
+      setFocusedWorkspaceId(
+        (prev) => prev ?? selectedWorkspaceId ?? selectedWorkspaceIds[0] ?? null
+      );
+      setRightSidebarCollapsed(true);
+      return;
+    }
+    setIsGodMode(false);
+    setSelectedWorkspaceId(focusedWorkspaceId || selectedWorkspaceIds[0] || null);
+  };
+
+  const handleFocusWorkspace = (workspaceId) => {
+    if (!workspaceId) return;
+    setSelectedWorkspaceIds((prev) =>
+      prev.includes(workspaceId) ? prev : [...prev, workspaceId]
+    );
+    setFocusedWorkspaceId(workspaceId);
+  };
+
+  const handleToggleWorkspace = (workspaceId) => {
+    if (!workspaceId) return;
+    setSelectedWorkspaceIds((prev) => {
+      const exists = prev.includes(workspaceId);
+      const next = exists ? prev.filter((id) => id !== workspaceId) : [...prev, workspaceId];
+      setFocusedWorkspaceId((current) => {
+        if (!exists) return workspaceId;
+        if (current !== workspaceId) return current;
+        return next[0] || null;
+      });
+      return next;
+    });
+  };
+
+  const handleDeleteWorkspace = (workspaceId) => {
+    if (!workspaceId) return;
+    setSelectedWorkspaceIds((prev) => {
+      const next = prev.filter((id) => id !== workspaceId);
+      setFocusedWorkspaceId((current) => {
+        if (current !== workspaceId) return current;
+        return next[0] || null;
+      });
+      return next;
+    });
+    setTileMetrics((prev) => {
+      if (!prev[workspaceId]) return prev;
+      const next = { ...prev };
+      delete next[workspaceId];
+      return next;
+    });
+  };
+
+  const handleTileMetrics = (workspaceId, metrics) => {
+    setTileMetrics((prev) => ({
+      ...prev,
+      [workspaceId]: { ...(prev[workspaceId] || {}), ...metrics },
+    }));
+  };
+
+  const singleWorkspaceId = isGodMode ? null : selectedWorkspaceId;
+  const uploadWorkspaceId = isGodMode ? focusedWorkspaceId : selectedWorkspaceId;
+  const gridWorkspaceIds = selectedWorkspaceIds.filter(Boolean);
+
   const {
     data: workspace,
     isLoading: loadingWorkspace,
   } = useQuery({
-    queryKey: ['workspace', selectedWorkspaceId],
+    queryKey: ['workspace', singleWorkspaceId],
     queryFn: async () => {
-      const { data } = await api.getWorkspace(selectedWorkspaceId);
+      const { data } = await api.getWorkspace(singleWorkspaceId);
       return data;
     },
-    enabled: Boolean(selectedWorkspaceId),
+    enabled: Boolean(singleWorkspaceId),
   });
 
   const {
@@ -106,16 +178,16 @@ const WorkspacePageNew = () => {
     isLoading: loadingSessions,
     isError: sessionsError,
   } = useQuery({
-    queryKey: ['sessions', selectedWorkspaceId],
+    queryKey: ['sessions', singleWorkspaceId],
     queryFn: async () => {
-      const { data } = await api.listSessions(selectedWorkspaceId);
+      const { data } = await api.listSessions(singleWorkspaceId);
       return data;
     },
-    enabled: Boolean(selectedWorkspaceId),
+    enabled: Boolean(singleWorkspaceId),
   });
 
   const resumeSessionId = sessionsError ? null : pickLatestSessionId(sessions);
-  const canConnectSession = Boolean(selectedWorkspaceId) && (!loadingSessions || sessionsError);
+  const canConnectSession = Boolean(singleWorkspaceId) && (!loadingSessions || sessionsError);
 
   const {
     messages,
@@ -127,7 +199,7 @@ const WorkspacePageNew = () => {
     reconnect,
     runnerStatus,
   } = useWorkspaceSession({
-    workspaceId: canConnectSession ? selectedWorkspaceId : null,
+    workspaceId: canConnectSession ? singleWorkspaceId : null,
     sessionId: resumeSessionId,
     requireUserApiKey: true,
     userHasKey: Boolean(userApiKey),
@@ -135,18 +207,28 @@ const WorkspacePageNew = () => {
   });
 
   const handleSelectWorkspace = (workspaceId) => {
-    setSelectedWorkspaceId(workspaceId);
+    if (isGodMode) {
+      handleFocusWorkspace(workspaceId);
+    } else {
+      setSelectedWorkspaceId(workspaceId);
+    }
   };
 
   const handleSendMessage = (content) => sendMessage(content);
 
+  const focusedMetrics = focusedWorkspaceId ? tileMetrics[focusedWorkspaceId] : null;
+  const topBarStatus = isGodMode ? focusedMetrics?.status || 'idle' : connectionStatus;
+  const topBarCost = isGodMode ? focusedMetrics?.cost || 0 : totalCostUsd || 0;
+
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-white/90 ambient-glow overflow-x-hidden">
       <TopBar
-        connectionStatus={connectionStatus}
-        totalCostUsd={totalCostUsd || 0}
+        connectionStatus={topBarStatus}
+        totalCostUsd={topBarCost}
         userEmail={userEmail}
         onLogout={() => signOut()}
+        godMode={isGodMode}
+        onToggleGodMode={handleToggleGodMode}
       />
 
       <div className="flex flex-1 min-h-0 overflow-hidden">
@@ -166,14 +248,25 @@ const WorkspacePageNew = () => {
           <div className={clsx('flex flex-col flex-1', leftSidebarCollapsed ? 'opacity-0 w-0' : 'min-w-[288px]')}>
             <WorkspaceSelector
               selectedWorkspaceId={selectedWorkspaceId}
+              selectedWorkspaceIds={selectedWorkspaceIds}
+              focusedWorkspaceId={focusedWorkspaceId}
+              multiSelect={isGodMode}
               onSelect={handleSelectWorkspace}
+              onToggleSelect={handleToggleWorkspace}
+              onFocus={handleFocusWorkspace}
+              onDelete={handleDeleteWorkspace}
             />
-            {selectedWorkspaceId && (
+            {uploadWorkspaceId && (
               <div className="flex-1 overflow-y-auto border-t border-glass-border p-3">
-                <h2 className="mb-3 px-2 text-xs font-medium text-white/50">
+                <h2 className="mb-1 px-2 text-xs font-medium text-white/50">
                   Upload Files
                 </h2>
-                <FileUpload workspaceId={selectedWorkspaceId} />
+                {isGodMode && (
+                  <p className="mb-3 px-2 text-[11px] text-white/40">
+                    Uploads go to the focused workspace.
+                  </p>
+                )}
+                <FileUpload workspaceId={uploadWorkspaceId} />
               </div>
             )}
           </div>
@@ -197,7 +290,52 @@ const WorkspacePageNew = () => {
 
         {/* Main Content Area */}
         <main className="flex flex-1 min-h-0 flex-col overflow-hidden">
-          {!selectedWorkspaceId ? (
+          {isGodMode ? (
+            <div className="flex-1 min-h-0 overflow-y-auto p-4">
+              {gridWorkspaceIds.length === 0 ? (
+                <div className="flex h-full items-center justify-center p-6">
+                  <div className="text-center animate-fade-in max-w-sm">
+                    <h3 className="mb-2 text-lg font-medium text-white/90">Pick workspaces to open</h3>
+                    <p className="text-sm text-white/50 leading-relaxed">
+                      Select workspaces from the sidebar to run multiple sessions at once.
+                    </p>
+                    {leftSidebarCollapsed && (
+                      <button
+                        type="button"
+                        onClick={() => setLeftSidebarCollapsed(false)}
+                        className="mt-5 inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-white shadow-accent-glow transition-all hover:bg-accent/90"
+                      >
+                        <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
+                        </svg>
+                        Show workspaces
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div
+                  className="grid min-h-0 gap-4"
+                  style={{
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))',
+                    gridAutoRows: 'minmax(420px, 1fr)',
+                  }}
+                >
+                  {gridWorkspaceIds.map((workspaceId) => (
+                    <WorkspaceTile
+                      key={workspaceId}
+                      workspaceId={workspaceId}
+                      isFocused={workspaceId === focusedWorkspaceId}
+                      onFocus={handleFocusWorkspace}
+                      userHasKey={Boolean(userApiKey)}
+                      userKeyStatusReady={!loadingUserApiKey}
+                      onMetricsChange={handleTileMetrics}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : !singleWorkspaceId ? (
             <div className="flex flex-1 items-center justify-center p-6">
               <div className="text-center animate-fade-in max-w-sm">
                 {/* Minimal geometric illustration */}
@@ -232,7 +370,7 @@ const WorkspacePageNew = () => {
             <div className="flex flex-1 items-center justify-center">
               <div className="flex flex-col items-center gap-3 animate-fade-in">
                 <div className="h-8 w-8 animate-spin rounded-full border-2 border-white/20 border-t-accent" />
-                <span className="text-sm text-white/50">Loading workspace…</span>
+                <span className="text-sm text-white/50">Loading workspace...</span>
               </div>
             </div>
           ) : loadingSessions ? (
@@ -251,7 +389,7 @@ const WorkspacePageNew = () => {
                     )}
                   </div>
                   <button
-                    onClick={() => navigate(`/workspace/${selectedWorkspaceId}/files`)}
+                    onClick={() => navigate(`/workspace/${singleWorkspaceId}/files`)}
                     className="ml-4 flex flex-shrink-0 items-center gap-2 rounded-xl glass-subtle px-4 py-2 text-sm font-medium text-white/70 transition-colors hover:bg-white/10 hover:text-white/90"
                   >
                     <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -292,7 +430,7 @@ const WorkspacePageNew = () => {
         </main>
 
         {/* Right Sidebar - Tool Timeline */}
-        {selectedWorkspaceId && (
+        {singleWorkspaceId && (
           <>
             {/* Collapsed Right Sidebar Indicator */}
             {rightSidebarCollapsed && (
@@ -335,7 +473,7 @@ const WorkspacePageNew = () => {
               />
               <div className={clsx('flex flex-col gap-4', rightSidebarCollapsed ? 'opacity-0 w-0' : 'min-w-[300px]')}>
                 <ToolTimeline events={toolEvents} />
-                <WorkspacePluginsPanel workspaceId={selectedWorkspaceId} />
+                <WorkspacePluginsPanel workspaceId={singleWorkspaceId} />
                 <UserApiKeyPanel />
               </div>
             </aside>

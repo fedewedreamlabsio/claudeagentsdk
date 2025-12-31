@@ -28,7 +28,14 @@ const prettyStatus = (status) => {
   }
 };
 
-const TopBar = ({ connectionStatus, totalCostUsd, userEmail, onLogout }) => (
+const TopBar = ({
+  connectionStatus,
+  totalCostUsd,
+  userEmail,
+  onLogout,
+  godMode = false,
+  onToggleGodMode,
+}) => (
   <header className="sticky top-0 z-30 flex items-center justify-between gap-6 border-b border-glass-border glass px-6 py-4">
     <div>
       <h1 className="text-base font-semibold text-white/90">Claude Agent Workspace</h1>
@@ -48,6 +55,22 @@ const TopBar = ({ connectionStatus, totalCostUsd, userEmail, onLogout }) => (
         <span className="text-white/50">Cost</span>
         <span className="font-medium text-accent">${totalCostUsd.toFixed(4)}</span>
       </div>
+
+      {onToggleGodMode && (
+        <button
+          type="button"
+          onClick={onToggleGodMode}
+          className={clsx(
+            'hidden items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium transition-all lg:inline-flex',
+            godMode
+              ? 'bg-accent text-white shadow-accent-glow'
+              : 'glass-subtle text-white/70 hover:bg-white/10 hover:text-white/90'
+          )}
+        >
+          <span className="h-2 w-2 rounded-full bg-white/80" />
+          God Mode
+        </button>
+      )}
 
       {userEmail && (
         <div className="flex items-center gap-3">
