@@ -496,5 +496,6 @@ export const useWorkspaceSession = (options) => {
     },
     requiresUserApiKey: requireUserApiKey,
     userHasApiKey: userHasKey,
+    runnerStatus: null,
   };
 };

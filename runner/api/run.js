@@ -288,14 +288,14 @@ async function main() {
       const detail = resolved.missing
         .map((entry) => `${entry.name} (${entry.missing.join(', ')})`)
         .join('; ');
-      await postEvents([{ type: 'text', payload: { content: `Skipping MCP server(s) with missing secrets: ${detail}\n` } }]);
+      await postEvents([{ type: 'log', payload: { content: `Skipping MCP server(s) with missing secrets: ${detail}\n` } }]);
     }
   }
 
   const plugins = await listPluginPaths();
 
   await setStatus('running');
-  await postEvents([{ type: 'text', payload: { content: 'Sandbox hydrated. Starting agent...\n' } }]);
+  await postEvents([{ type: 'log', payload: { content: 'Sandbox hydrated. Starting agent...\n' } }]);
 
   const q = query({
     prompt: PROMPT,
@@ -454,7 +454,7 @@ function run(cmd) {
 
 async function main() {
   await setStatus('running');
-  await postEvents([{ type: 'text', payload: { content: 'Bootstrapping sandbox (npm install)...\n' } }]);
+  await postEvents([{ type: 'log', payload: { content: 'Bootstrapping sandbox (npm install)...\n' } }]);
 
   process.chdir('/vercel/sandbox');
 
@@ -462,12 +462,12 @@ async function main() {
   try {
     execSync('command -v curl', { stdio: 'ignore' });
   } catch {
-    await postEvents([{ type: 'text', payload: { content: 'Installing curl (dnf)...\n' } }]);
+    await postEvents([{ type: 'log', payload: { content: 'Installing curl (dnf)...\n' } }]);
     run('sudo dnf install -y curl ca-certificates');
   }
 
   // Quick outbound connectivity check (so failures surface as a RunEvent).
-  await postEvents([{ type: 'text', payload: { content: 'Testing outbound network...\n' } }]);
+  await postEvents([{ type: 'log', payload: { content: 'Testing outbound network...\n' } }]);
   try {
     const status = execSync(
       "node -e \"fetch('https://example.com').then(r=>{console.log(r.status);process.exit(r.ok?0:2)}).catch(e=>{console.error(e&&e.message?e.message:String(e));process.exit(1)})\"",
@@ -475,7 +475,7 @@ async function main() {
     )
       .toString()
       .trim();
-    await postEvents([{ type: 'text', payload: { content: 'Outbound network OK (example.com status ' + status + ').\n' } }]);
+    await postEvents([{ type: 'log', payload: { content: 'Outbound network OK (example.com status ' + status + ').\n' } }]);
   } catch (error) {
     const stdout = error?.stdout ? String(error.stdout) : '';
     const stderr = error?.stderr ? String(error.stderr) : '';
@@ -491,21 +491,21 @@ async function main() {
 
   try {
     execSync('test -f /vercel/sandbox/node_modules/@anthropic-ai/claude-agent-sdk/package.json');
-    await postEvents([{ type: 'text', payload: { content: 'Agent SDK deps already present. Skipping npm install.\n' } }]);
+    await postEvents([{ type: 'log', payload: { content: 'Agent SDK deps already present. Skipping npm install.\n' } }]);
   } catch {
-    await postEvents([{ type: 'text', payload: { content: 'Installing Agent SDK deps...\n' } }]);
+    await postEvents([{ type: 'log', payload: { content: 'Installing Agent SDK deps...\n' } }]);
     run('npm install @anthropic-ai/claude-agent-sdk adm-zip');
   }
 
   try {
     execSync('claude --version', { stdio: 'ignore' });
-    await postEvents([{ type: 'text', payload: { content: 'claude-code already installed. Skipping.\n' } }]);
+    await postEvents([{ type: 'log', payload: { content: 'claude-code already installed. Skipping.\n' } }]);
   } catch {
-    await postEvents([{ type: 'text', payload: { content: 'Installing claude-code CLI...\n' } }]);
+    await postEvents([{ type: 'log', payload: { content: 'Installing claude-code CLI...\n' } }]);
     run('sudo npm install -g @anthropic-ai/claude-code');
   }
 
-  await postEvents([{ type: 'text', payload: { content: 'Starting agent...\n' } }]);
+  await postEvents([{ type: 'log', payload: { content: 'Starting agent...\n' } }]);
   run('node run-agent.mjs');
 }
 
@@ -534,7 +534,7 @@ main().catch(async (error) => {
       body: JSON.stringify({
         events: [
           {
-            type: 'text',
+            type: 'log',
             payload: {
               content: reusedSandbox
                 ? `Runner invoked. Reusing sandbox ${sandbox.sandboxId}.\n`
@@ -557,7 +557,7 @@ const TOKEN = ${JSON.stringify(RUNNER_TOKEN)};
 const payload = JSON.stringify({
   events: [
     {
-      type: 'text',
+      type: 'log',
       payload: { content: 'Sandbox network preflight OK. Launching bootstrap...\\n' },
     },
   ],
@@ -627,7 +627,7 @@ req.end();
       body: JSON.stringify({
         events: [
           {
-            type: 'text',
+            type: 'log',
             payload: {
               content: `Bootstrap command started (cmdId ${bootstrapCmd.cmdId}).\n`,
             },

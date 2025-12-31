@@ -28,6 +28,7 @@ const MobileChatInner = ({ workspaceId, workspaceName, userApiKey, loadingUserAp
     isProcessing,
     sendMessage,
     reconnect,
+    runnerStatus,
   } = useWorkspaceSession({
     workspaceId,
     sessionId,
@@ -149,6 +150,7 @@ const MobileChatInner = ({ workspaceId, workspaceName, userApiKey, loadingUserAp
           isProcessing={isProcessing}
           connectionStatus={connectionStatus}
           onReconnect={reconnect}
+          runnerStatus={runnerStatus}
           compact
         />
       </div>

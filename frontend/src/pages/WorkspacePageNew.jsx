@@ -125,6 +125,7 @@ const WorkspacePageNew = () => {
     totalCostUsd,
     sendMessage,
     reconnect,
+    runnerStatus,
   } = useWorkspaceSession({
     workspaceId: canConnectSession ? selectedWorkspaceId : null,
     sessionId: resumeSessionId,
@@ -268,6 +269,7 @@ const WorkspacePageNew = () => {
                   isProcessing={isProcessing}
                   connectionStatus={connectionStatus}
                   onReconnect={reconnect}
+                  runnerStatus={runnerStatus}
                 />
               </div>
 

@@ -137,6 +137,7 @@ export const useWorkspaceSession = (options) => {
   const [connectionStatus, setConnectionStatus] = useState('idle');
   const [isProcessing, setIsProcessing] = useState(false);
   const [totalCostUsd, setTotalCostUsd] = useState(0);
+  const [runnerStatus, setRunnerStatus] = useState(null);
 
   const resumeSessionIdRef = useRef(resumeSessionId);
   const workspaceIdRef = useRef(workspaceId);
@@ -163,6 +164,7 @@ export const useWorkspaceSession = (options) => {
       setTotalCostUsd(0);
       setIsProcessing(false);
       setConnectionStatus('idle');
+      setRunnerStatus(null);
       lastFetchedSessionIdRef.current = null;
     }
   }, [workspaceId]);
@@ -173,6 +175,7 @@ export const useWorkspaceSession = (options) => {
       setToolEvents([]);
       setTotalCostUsd(0);
       setIsProcessing(false);
+      setRunnerStatus(null);
       lastFetchedSessionIdRef.current = null;
     }
   }, [currentSessionId]);
@@ -244,6 +247,7 @@ export const useWorkspaceSession = (options) => {
 
     setIsProcessing(true);
     setConnectionStatus('streaming');
+    setRunnerStatus(null);
 
     (async () => {
       try {
@@ -275,6 +279,7 @@ export const useWorkspaceSession = (options) => {
             if (eventType === 'text') {
               const text = payload.content || '';
               if (!text) return;
+              setRunnerStatus(null);
               setMessages((prev) => {
                 if (!prev.length || prev[prev.length - 1].role !== 'assistant' || !prev[prev.length - 1].streaming) {
                   return [
@@ -295,6 +300,14 @@ export const useWorkspaceSession = (options) => {
                 };
                 return updated;
               });
+              return;
+            }
+
+            if (eventType === 'log') {
+              const text = payload.content || '';
+              const trimmedText = text.trim();
+              if (!trimmedText) return;
+              setRunnerStatus(trimmedText);
               return;
             }
 
@@ -338,6 +351,7 @@ export const useWorkspaceSession = (options) => {
                 setTotalCostUsd(payload.total_cost_usd);
               }
               if (isTerminalStatus(statusValue)) {
+                setRunnerStatus(null);
                 setIsProcessing(false);
                 setConnectionStatus(statusValue === 'completed' ? 'connected' : 'error');
                 setMessages((prev) =>
@@ -351,6 +365,7 @@ export const useWorkspaceSession = (options) => {
             }
 
             if (eventType === 'error') {
+              setRunnerStatus(null);
               setIsProcessing(false);
               setConnectionStatus('error');
               setMessages((prev) => [
@@ -407,5 +422,6 @@ export const useWorkspaceSession = (options) => {
     },
     requiresUserApiKey: requireUserApiKey,
     userHasApiKey: userHasKey,
+    runnerStatus,
   };
 };
