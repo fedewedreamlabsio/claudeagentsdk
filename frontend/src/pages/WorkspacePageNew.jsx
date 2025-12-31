@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { useNavigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useClerk, useUser } from '@clerk/clerk-react';
 import clsx from 'clsx';
@@ -19,6 +19,26 @@ import UserApiKeyPanel from '../components/settings/UserApiKeyPanel.jsx';
 const pickLatestSessionId = (sessions) => {
   if (!Array.isArray(sessions) || sessions.length === 0) return null;
   return sessions[0]?.id || null;
+};
+
+const parseWorkspaceIds = (value) => {
+  if (!value) return [];
+  return value
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean);
+};
+
+const buildGodModeSearch = (ids, focusId) => {
+  const params = new URLSearchParams();
+  params.set('mode', 'god');
+  if (ids.length) {
+    params.set('workspaces', ids.join(','));
+  }
+  if (focusId) {
+    params.set('focus', focusId);
+  }
+  return params.toString();
 };
 
 // Sidebar toggle button component
@@ -47,6 +67,9 @@ const SidebarToggle = ({ collapsed, onClick, side, label }) => (
 
 const WorkspacePageNew = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { workspaceId: routeWorkspaceId } = useParams();
+  const [searchParams] = useSearchParams();
   const { user } = useUser();
   const { signOut } = useClerk();
   const userEmail =
@@ -63,6 +86,75 @@ const WorkspacePageNew = () => {
   const [isGodMode, setIsGodMode] = useState(false);
   const [leftSidebarCollapsed, setLeftSidebarCollapsed] = useState(false);
   const [rightSidebarCollapsed, setRightSidebarCollapsed] = useState(false);
+  const syncingFromUrlRef = useRef(true);
+  const searchValue = searchParams.toString();
+
+  useEffect(() => {
+    const workspaceIds = parseWorkspaceIds(searchParams.get('workspaces'));
+    const focusId = searchParams.get('focus') || workspaceIds[0] || null;
+    const shouldUseGodMode =
+      !routeWorkspaceId && (searchParams.get('mode') === 'god' || workspaceIds.length > 0);
+
+    syncingFromUrlRef.current = true;
+
+    if (routeWorkspaceId) {
+      setIsGodMode(false);
+      setSelectedWorkspaceId(routeWorkspaceId);
+      setSelectedWorkspaceIds([routeWorkspaceId]);
+      setFocusedWorkspaceId(routeWorkspaceId);
+      return;
+    }
+
+    if (shouldUseGodMode) {
+      setIsGodMode(true);
+      setSelectedWorkspaceId(null);
+      setSelectedWorkspaceIds(workspaceIds);
+      setFocusedWorkspaceId(focusId);
+      return;
+    }
+
+    setIsGodMode(false);
+    setSelectedWorkspaceId(null);
+    setSelectedWorkspaceIds([]);
+    setFocusedWorkspaceId(null);
+  }, [routeWorkspaceId, searchValue]);
+
+  useEffect(() => {
+    if (syncingFromUrlRef.current) {
+      syncingFromUrlRef.current = false;
+      return;
+    }
+
+    if (isGodMode) {
+      const ids = selectedWorkspaceIds.filter(Boolean);
+      const nextSearch = buildGodModeSearch(ids, focusedWorkspaceId);
+      const nextQuery = nextSearch ? `?${nextSearch}` : '';
+      if (location.pathname !== '/' || location.search !== nextQuery) {
+        navigate({ pathname: '/', search: nextQuery }, { replace: true });
+      }
+      return;
+    }
+
+    if (selectedWorkspaceId) {
+      const nextPath = `/workspace/${selectedWorkspaceId}`;
+      if (location.pathname !== nextPath) {
+        navigate(nextPath, { replace: true });
+      }
+      return;
+    }
+
+    if (location.pathname !== '/' || location.search) {
+      navigate('/', { replace: true });
+    }
+  }, [
+    isGodMode,
+    selectedWorkspaceId,
+    selectedWorkspaceIds,
+    focusedWorkspaceId,
+    location.pathname,
+    location.search,
+    navigate,
+  ]);
 
   // Keyboard shortcuts for sidebar toggle
   const handleKeyDown = useCallback((event) => {
