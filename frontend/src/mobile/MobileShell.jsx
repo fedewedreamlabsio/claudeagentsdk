@@ -5,14 +5,15 @@ const MobileShell = () => {
   useEffect(() => {
     document.documentElement.classList.add('mobile-app');
 
-    // Use visualViewport.height directly - this IS the visible area on iOS
+    // Prefer window.innerHeight until the keyboard is open, then use visualViewport.height.
     const viewport = window.visualViewport;
 
     const updateHeight = () => {
-      const height = viewport?.height ?? window.innerHeight;
-      const offsetTop = viewport?.offsetTop ?? 0;
+      const windowHeight = window.innerHeight;
+      const viewportHeight = viewport?.height ?? windowHeight;
+      const keyboardActive = windowHeight - viewportHeight > 80;
+      const height = keyboardActive ? viewportHeight : windowHeight;
       document.documentElement.style.setProperty('--vh', `${height}px`);
-      document.documentElement.style.setProperty('--vv-offset-top', `${Math.max(offsetTop, 0)}px`);
     };
 
     updateHeight();
@@ -31,7 +32,6 @@ const MobileShell = () => {
       window.removeEventListener('focusin', updateHeight);
       window.removeEventListener('focusout', updateHeight);
       document.documentElement.style.removeProperty('--vh');
-      document.documentElement.style.removeProperty('--vv-offset-top');
     };
   }, []);
 
