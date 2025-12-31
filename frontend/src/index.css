@@ -285,6 +285,17 @@ html.mobile-app #root {
   overflow: hidden;
 }
 
+html.workspace-desktop,
+html.workspace-desktop body {
+  height: 100%;
+  overflow: hidden;
+}
+
+html.workspace-desktop #root {
+  height: 100%;
+  overflow: hidden;
+}
+
 /* ========================================
    AMBIENT GLOW EFFECTS
    ======================================== */

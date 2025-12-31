@@ -83,6 +83,11 @@ const WorkspacePageNew = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleKeyDown]);
 
+  useEffect(() => {
+    document.documentElement.classList.add('workspace-desktop');
+    return () => document.documentElement.classList.remove('workspace-desktop');
+  }, []);
+
   const handleToggleGodMode = () => {
     if (!isGodMode) {
       setIsGodMode(true);
