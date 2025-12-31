@@ -52,6 +52,8 @@ export const api = {
   // Workspace Files
   listWorkspaceFiles: (workspaceId) => client.get(`/api/workspaces/${workspaceId}/files`),
   getWorkspaceFileContent: (workspaceId, fileId) => client.get(`/api/workspaces/${workspaceId}/files/${fileId}/content`),
+  downloadWorkspaceFile: (workspaceId, fileId) =>
+    client.get(`/api/workspaces/${workspaceId}/files/${fileId}/download`, { responseType: 'blob' }),
   uploadFile: (workspaceId, file) => {
     const formData = new FormData();
     formData.append('file', file);

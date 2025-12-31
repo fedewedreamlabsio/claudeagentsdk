@@ -5,7 +5,7 @@ import re
 import shutil
 import tempfile
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List
 from uuid import UUID
 
@@ -198,6 +198,16 @@ def _iter_workspace_files(workspace_dir: Path, *, include_hidden: bool) -> List[
         if path.is_file():
             results.append(path)
     return results
+
+
+def _is_visible_workspace_filename(filename: str) -> bool:
+    normalized = filename.replace("\\", "/")
+    parts = PurePosixPath(normalized).parts
+    if any(part.startswith(".") for part in parts):
+        return False
+    if any(part in {".git", "node_modules", "__pycache__"} for part in parts):
+        return False
+    return True
 
 
 def _build_snapshot_zip(workspace_dir: Path, *, include_hidden: bool) -> Path:
@@ -420,39 +430,43 @@ def list_workspace_files(
         .filter(WorkspaceFile.workspace_id == workspace_id)
         .all()
     }
+    existing_files = {
+        name: file
+        for name, file in existing_files.items()
+        if _is_visible_workspace_filename(name)
+    }
 
     # Scan workspace directory recursively and sync with database
     if workspace_dir.exists():
-        for file_path in workspace_dir.rglob('*'):
-            if file_path.is_file():
-                # Get relative path from workspace root (e.g., "src/utils/helper.py")
-                try:
-                    relative_path = file_path.relative_to(workspace_dir)
-                    filename = str(relative_path).replace('\\', '/')  # Normalize to forward slashes
-                except ValueError:
-                    # Skip files outside workspace dir
-                    continue
+        for file_path in _iter_workspace_files(workspace_dir, include_hidden=False):
+            # Get relative path from workspace root (e.g., "src/utils/helper.py")
+            try:
+                relative_path = file_path.relative_to(workspace_dir)
+                filename = str(relative_path).replace('\\', '/')  # Normalize to forward slashes
+            except ValueError:
+                # Skip files outside workspace dir
+                continue
 
-                # Skip if already tracked in database
-                if filename in existing_files:
-                    continue
+            # Skip if already tracked in database
+            if filename in existing_files:
+                continue
 
-                # Create database record for agent-created or orphaned files
-                try:
-                    file_size = file_path.stat().st_size
-                    workspace_file = WorkspaceFile(
-                        workspace_id=workspace_id,
-                        filename=filename,
-                        original_filename=filename,
-                        file_size=file_size,
-                        mime_type="text/plain",  # Default, could improve with mimetypes
-                        uploaded_by=current_user.id,
-                    )
-                    session.add(workspace_file)
-                    existing_files[filename] = workspace_file
-                except Exception as e:
-                    # Log but don't fail the whole listing
-                    logger.warning(f"Failed to track file {filename}: {e}")
+            # Create database record for agent-created or orphaned files
+            try:
+                file_size = file_path.stat().st_size
+                workspace_file = WorkspaceFile(
+                    workspace_id=workspace_id,
+                    filename=filename,
+                    original_filename=filename,
+                    file_size=file_size,
+                    mime_type="text/plain",  # Default, could improve with mimetypes
+                    uploaded_by=current_user.id,
+                )
+                session.add(workspace_file)
+                existing_files[filename] = workspace_file
+            except Exception as e:
+                # Log but don't fail the whole listing
+                logger.warning(f"Failed to track file {filename}: {e}")
 
     session.commit()
 
@@ -821,6 +835,43 @@ def get_file_content(
         )
 
 
+@router.get("/{workspace_id}/files/{file_id}/download")
+def download_file(
+    workspace_id: UUID,
+    file_id: UUID,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Download a file from workspace."""
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    workspace_file = session.get(WorkspaceFile, file_id)
+    if not workspace_file or workspace_file.workspace_id != workspace_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
+
+    file_path = Path(workspace.directory_path) / workspace_file.filename
+
+    # Security: Ensure file is within workspace directory (prevent path traversal)
+    try:
+        file_path = file_path.resolve()
+        workspace_root = Path(workspace.directory_path).resolve()
+        file_path.relative_to(workspace_root)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    if not file_path.exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found on disk")
+
+    download_name = workspace_file.original_filename or workspace_file.filename
+    return FileResponse(
+        path=str(file_path),
+        filename=download_name,
+        media_type=workspace_file.mime_type or "application/octet-stream",
+    )
+
+
 @router.delete("/{workspace_id}/files/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_file(
     workspace_id: UUID,
@@ -858,7 +909,12 @@ def delete_file(
 
 def _to_workspace_read(workspace: Workspace, session: Session) -> WorkspaceRead:
     """Convert Workspace model to WorkspaceRead schema"""
-    file_count = session.query(WorkspaceFile).filter(WorkspaceFile.workspace_id == workspace.id).count()
+    files = (
+        session.query(WorkspaceFile)
+        .filter(WorkspaceFile.workspace_id == workspace.id)
+        .all()
+    )
+    file_count = sum(1 for file in files if _is_visible_workspace_filename(file.filename))
 
     return WorkspaceRead(
         id=workspace.id,

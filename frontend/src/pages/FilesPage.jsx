@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import { Highlight, themes } from 'prism-react-renderer';
@@ -12,6 +12,8 @@ export default function FilesPage() {
   const [fileContent, setFileContent] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [actionStatus, setActionStatus] = useState(null);
+  const actionTimerRef = useRef(null);
 
   const loadFiles = useCallback(async () => {
     try {
@@ -33,6 +35,7 @@ export default function FilesPage() {
     setSelectedFile(file);
     setLoading(true);
     setError(null);
+    setActionStatus(null);
 
     try {
       const response = await api.getWorkspaceFileContent(workspaceId, file.id);
@@ -43,6 +46,55 @@ export default function FilesPage() {
       setFileContent('');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const flashActionStatus = useCallback((type, message) => {
+    if (actionTimerRef.current) {
+      window.clearTimeout(actionTimerRef.current);
+    }
+    setActionStatus({ type, message });
+    actionTimerRef.current = window.setTimeout(() => {
+      setActionStatus(null);
+      actionTimerRef.current = null;
+    }, 2000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (actionTimerRef.current) {
+        window.clearTimeout(actionTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopy = async () => {
+    if (!selectedFile) return;
+    try {
+      await navigator.clipboard.writeText(fileContent);
+      flashActionStatus('success', 'Copied');
+    } catch (err) {
+      console.error('Failed to copy file content:', err);
+      flashActionStatus('error', 'Copy failed');
+    }
+  };
+
+  const handleDownload = async () => {
+    if (!selectedFile) return;
+    try {
+      const response = await api.downloadWorkspaceFile(workspaceId, selectedFile.id);
+      const blob = response.data;
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = selectedFile.original_filename || selectedFile.filename || 'download';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Failed to download file:', err);
+      flashActionStatus('error', 'Download failed');
     }
   };
 
@@ -211,6 +263,9 @@ export default function FilesPage() {
     );
   };
 
+  const canCopy = Boolean(selectedFile && !loading && !error);
+  const canDownload = Boolean(selectedFile);
+
   return (
     <div className="flex h-screen flex-col bg-gray-900">
       {/* Header */}
@@ -224,8 +279,37 @@ export default function FilesPage() {
           </button>
           <h1 className="text-2xl font-bold text-white">Files</h1>
         </div>
-        <div className="text-gray-400 text-sm">
-          {files.length} file{files.length !== 1 ? 's' : ''}
+        <div className="flex items-center gap-3 text-gray-400 text-sm">
+          {selectedFile && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCopy}
+                disabled={!canCopy}
+                className="rounded-md bg-gray-700/60 px-3 py-1.5 text-xs font-medium text-gray-200 transition-colors hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Copy
+              </button>
+              <button
+                type="button"
+                onClick={handleDownload}
+                disabled={!canDownload}
+                className="rounded-md bg-gray-700/60 px-3 py-1.5 text-xs font-medium text-gray-200 transition-colors hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Download
+              </button>
+              {actionStatus && (
+                <span
+                  className={actionStatus.type === 'error' ? 'text-red-400' : 'text-emerald-400'}
+                >
+                  {actionStatus.message}
+                </span>
+              )}
+            </div>
+          )}
+          <span>
+            {files.length} file{files.length !== 1 ? 's' : ''}
+          </span>
         </div>
       </div>
 
