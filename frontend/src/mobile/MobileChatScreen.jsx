@@ -152,6 +152,7 @@ const MobileChatInner = ({ workspaceId, workspaceName, userApiKey, loadingUserAp
           onReconnect={reconnect}
           runnerStatus={runnerStatus}
           compact
+          enableViewportSync
         />
       </div>
 

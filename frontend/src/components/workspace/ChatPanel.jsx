@@ -108,7 +108,15 @@ const MessageBubble = ({ message, compact }) => {
   );
 };
 
-const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect, compact = false, runnerStatus = null }) => {
+const ChatPanel = ({
+  messages,
+  isProcessing,
+  connectionStatus,
+  onReconnect,
+  compact = false,
+  runnerStatus = null,
+  enableViewportSync = false,
+}) => {
   const containerRef = useRef(null);
   const bottomRef = useRef(null);
   const [isAtBottom, setIsAtBottom] = useState(true);
@@ -151,6 +159,7 @@ const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect, comp
   }, [messages, isProcessing, scrollToBottom]);
 
   useEffect(() => {
+    if (!enableViewportSync) return undefined;
     const viewport = window.visualViewport;
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
     let raf = 0;
@@ -180,7 +189,7 @@ const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect, comp
       }
       if (raf) window.cancelAnimationFrame(raf);
     };
-  }, [scrollToBottom]);
+  }, [enableViewportSync, scrollToBottom]);
 
   const handleScrollToLatest = () => {
     scrollToBottom();
@@ -222,7 +231,8 @@ const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect, comp
         ref={containerRef}
         data-scrollable
         className={clsx(
-          'scrollbar-thin scroll-native min-h-0 flex-1 space-y-2 overflow-y-auto',
+          'scrollbar-thin min-h-0 flex-1 space-y-2 overflow-y-auto',
+          enableViewportSync && 'scroll-native',
           compact ? 'px-2 py-2 chat-scroll-pad' : 'px-6 py-6 space-y-4'
         )}
       >
