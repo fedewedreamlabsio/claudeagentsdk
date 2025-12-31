@@ -56,8 +56,10 @@ from claudeagentsdk.plugins import discover_plugins
 from claudeagentsdk.routers import auth as auth_router
 from claudeagentsdk.routers import files as files_router
 from claudeagentsdk.routers import runs as runs_router
+from claudeagentsdk.routers import secrets as secrets_router
 from claudeagentsdk.routers import sessions as sessions_router
 from claudeagentsdk.routers import workspaces as workspaces_router
+from claudeagentsdk.secrets import load_user_secrets, resolve_secret_placeholders
 
 
 logger = logging.getLogger(__name__)
@@ -333,6 +335,7 @@ app.include_router(workspaces_router.router)
 app.include_router(sessions_router.router)
 app.include_router(files_router.router)
 app.include_router(runs_router.router)
+app.include_router(secrets_router.router)
 
 
 @app.get("/")
@@ -423,6 +426,18 @@ async def websocket_endpoint(
 
     await websocket.accept()
 
+    if mcp_secret_errors:
+        for server_name, missing in mcp_secret_errors:
+            missing_list = ", ".join(missing)
+            await websocket.send_json(
+                {
+                    "type": "mcp_status",
+                    "server": server_name,
+                    "status": "missing_secret",
+                    "error": f"Missing MCP secret(s): {missing_list}",
+                }
+            )
+
     # Check if there's existing conversation history for this session.
     # If so, use --continue flag to resume the most recent Claude session
     # for this workspace directory. Claude stores sessions per-directory in ~/.claude/projects/
@@ -439,6 +454,7 @@ async def websocket_endpoint(
 
     # Check for MCP server configuration in workspace
     mcp_servers_config = None
+    mcp_secret_errors: List[Tuple[str, List[str]]] = []
     mcp_config_path = Path(workspace.directory_path) / ".mcp.json"
     if mcp_config_path.exists():
         try:
@@ -447,14 +463,29 @@ async def websocket_endpoint(
             if mcp_data:
                 processed_servers = _transform_mcp_config(mcp_data)
                 if processed_servers:
-                    mcp_servers_config = processed_servers
-                    logger.info("Loading MCP config with %d servers for workspace %s: %s",
-                               len(processed_servers), workspace_id, list(processed_servers.keys()))
-                    # Log full config (redact auth headers)
+                    secrets, secret_failures = load_user_secrets(session, user.id)
+                    if secret_failures:
+                        logger.warning("Failed to decrypt MCP secrets for user %s: %s", user.id, secret_failures)
+
+                    resolved_servers: Dict[str, dict] = {}
                     for name, cfg in processed_servers.items():
-                        safe_cfg = {k: v for k, v in cfg.items() if k != "headers"}
-                        safe_cfg["headers"] = "REDACTED" if "headers" in cfg else None
-                        logger.info("  MCP server '%s' config: %s", name, safe_cfg)
+                        missing: set[str] = set()
+                        resolved_cfg = resolve_secret_placeholders(cfg, secrets, missing)
+                        if missing:
+                            logger.warning("Skipping MCP server '%s' missing secrets: %s", name, sorted(missing))
+                            mcp_secret_errors.append((name, sorted(missing)))
+                            continue
+                        resolved_servers[name] = resolved_cfg
+
+                    if resolved_servers:
+                        mcp_servers_config = resolved_servers
+                        logger.info("Loading MCP config with %d servers for workspace %s: %s",
+                                   len(resolved_servers), workspace_id, list(resolved_servers.keys()))
+                        # Log full config (redact auth headers)
+                        for name, cfg in resolved_servers.items():
+                            safe_cfg = {k: v for k, v in cfg.items() if k != "headers"}
+                            safe_cfg["headers"] = "REDACTED" if "headers" in cfg else None
+                            logger.info("  MCP server '%s' config: %s", name, safe_cfg)
         except (json.JSONDecodeError, IOError) as e:
             logger.warning("Failed to load MCP config from %s: %s", mcp_config_path, e)
 

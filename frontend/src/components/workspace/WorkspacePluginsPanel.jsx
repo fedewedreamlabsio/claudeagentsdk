@@ -1,15 +1,34 @@
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '../../api/client.js';
+
+const slugifySecretName = (value) => {
+  const slug = value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+  const trimmed = slug.length > 100 ? slug.slice(0, 100).replace(/-$/g, '') : slug;
+  return trimmed;
+};
 
 const WorkspacePluginsPanel = ({ workspaceId }) => {
   const [isDragging, setIsDragging] = useState(false);
   const [mcpSnippet, setMcpSnippet] = useState('');
   const [mcpMode, setMcpMode] = useState('merge');
   const [mcpError, setMcpError] = useState(null);
+  const [secretName, setSecretName] = useState('');
+  const [secretValue, setSecretValue] = useState('');
+  const [secretError, setSecretError] = useState(null);
+  const [secretNotice, setSecretNotice] = useState(null);
   const fileInputRef = useRef(null);
+  const secretTimerRef = useRef(null);
   const queryClient = useQueryClient();
+
+  const secretSlug = useMemo(() => slugifySecretName(secretName), [secretName]);
+  const secretPlaceholder = secretSlug ? `\${secret:${secretSlug}}` : '';
 
   const {
     data: plugins = [],
@@ -30,6 +49,18 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
     queryKey: ['workspace-mcp', workspaceId],
     queryFn: async () => {
       const { data } = await api.getMcpConfig(workspaceId);
+      return data;
+    },
+    enabled: Boolean(workspaceId),
+  });
+
+  const {
+    data: secrets = [],
+    isLoading: isSecretsLoading,
+  } = useQuery({
+    queryKey: ['mcp-secrets'],
+    queryFn: async () => {
+      const { data } = await api.listMcpSecrets();
       return data;
     },
     enabled: Boolean(workspaceId),
@@ -58,10 +89,45 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
     },
   });
 
+  const scheduleSecretNotice = (message) => {
+    if (secretTimerRef.current) {
+      window.clearTimeout(secretTimerRef.current);
+    }
+    setSecretNotice(message);
+    secretTimerRef.current = window.setTimeout(() => {
+      setSecretNotice(null);
+      secretTimerRef.current = null;
+    }, 2000);
+  };
+
+  const upsertSecretMutation = useMutation({
+    mutationFn: (payload) => api.upsertMcpSecret(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['mcp-secrets'] });
+      setSecretValue('');
+      setSecretError(null);
+      scheduleSecretNotice('Saved');
+    },
+    onError: (err) => {
+      const detail = err?.response?.data?.detail || 'Failed to save secret.';
+      setSecretError(detail);
+    },
+  });
+
+  const deleteSecretMutation = useMutation({
+    mutationFn: (secretId) => api.deleteMcpSecret(secretId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['mcp-secrets'] });
+    },
+  });
+
   const handleFileSelect = (event) => {
     const files = Array.from(event.target.files || []);
     files
-      .filter((file) => file.name.toLowerCase().endsWith('.zip'))
+      .filter((file) => {
+        const name = file.name.toLowerCase();
+        return name.endsWith('.zip') || name.endsWith('.skill');
+      })
       .forEach((file) => uploadMutation.mutate(file));
     event.target.value = '';
   };
@@ -90,7 +156,10 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
 
     const droppedFiles = Array.from(event.dataTransfer.files || []);
     droppedFiles
-      .filter((file) => file.name.toLowerCase().endsWith('.zip'))
+      .filter((file) => {
+        const name = file.name.toLowerCase();
+        return name.endsWith('.zip') || name.endsWith('.skill');
+      })
       .forEach((file) => uploadMutation.mutate(file));
   };
 
@@ -112,6 +181,38 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
     }
   };
 
+  useEffect(() => {
+    return () => {
+      if (secretTimerRef.current) {
+        window.clearTimeout(secretTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleSecretSubmit = (event) => {
+    event.preventDefault();
+    if (!secretSlug) {
+      setSecretError('Name is required.');
+      return;
+    }
+    if (!secretValue.trim()) {
+      setSecretError('Secret value is required.');
+      return;
+    }
+    setSecretError(null);
+    upsertSecretMutation.mutate({ name: secretName, value: secretValue });
+  };
+
+  const handleCopyPlaceholder = async (placeholder) => {
+    try {
+      await navigator.clipboard.writeText(placeholder);
+      scheduleSecretNotice('Copied');
+    } catch (error) {
+      console.error('Failed to copy MCP placeholder:', error);
+      scheduleSecretNotice('Copy failed');
+    }
+  };
+
   const mcpEntries = Object.entries(mcpConfig?.entries || {});
 
   if (!workspaceId) {
@@ -121,17 +222,21 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
   return (
     <div className="rounded-2xl glass">
       <div className="border-b border-glass-border px-5 py-4">
-        <h2 className="text-sm font-medium text-white/80">Plugins &amp; MCP</h2>
+        <h2 className="text-sm font-medium text-white/80">Skills &amp; MCPs</h2>
         <p className="mt-1 text-xs text-white/50">
-          Upload plugins or configure MCP servers for this workspace.
+          Upload skills or configure MCP servers for this workspace.
         </p>
       </div>
       <div className="space-y-4 px-5 py-4">
+        <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-xs text-white/60">
+          Export a skill from the Cloud desktop app (.skill or .zip), then upload it here.
+          <span className="block mt-1 text-white/40">Skills are stored per workspace.</span>
+        </div>
         <div
           className={`rounded-xl border-2 border-dashed p-4 text-center transition-all ${
             isDragging
               ? 'border-accent bg-accent/10'
-              : 'border-white/10 glass-subtle hover:border-white/20'
+            : 'border-white/10 glass-subtle hover:border-white/20'
           }`}
           onDragEnter={handleDragEnter}
           onDragLeave={handleDragLeave}
@@ -141,7 +246,7 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".zip"
+            accept=".zip,.skill"
             className="hidden"
             onChange={handleFileSelect}
           />
@@ -160,7 +265,7 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
               />
             </svg>
             <p className="text-xs text-white/50">
-              Drop plugin ZIPs or{' '}
+              Drop skill exports or{' '}
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
@@ -178,7 +283,7 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
 
         <div className="rounded-xl glass-subtle">
           <div className="border-b border-glass-border px-3 py-2.5">
-            <h3 className="text-xs font-medium text-white/70">Installed ({plugins.length})</h3>
+            <h3 className="text-xs font-medium text-white/70">Installed skills ({plugins.length})</h3>
           </div>
           <div className="scrollbar-thin max-h-36 overflow-y-auto text-xs">
             {isLoading ? (
@@ -198,7 +303,7 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
                         <div className="truncate text-white/90">{name}</div>
                         <div className="mt-0.5 truncate text-xs text-white/40">
                           {version ? <span className="mr-2">v{version}</span> : null}
-                          {description || 'Agent SDK plugin'}
+                          {description || 'Skill bundle'}
                         </div>
                       </div>
                       <button
@@ -214,6 +319,103 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
                 })}
               </ul>
             )}
+          </div>
+        </div>
+
+        <div className="rounded-xl glass-subtle">
+          <div className="border-b border-glass-border px-3 py-2.5">
+            <h3 className="text-xs font-medium text-white/70">MCP Secrets</h3>
+            <p className="mt-1 text-[11px] text-white/40">
+              Store API keys once, then reference them with <code className="rounded bg-white/5 px-1 font-mono text-white/70">${'{'}secret:name{'}'}</code>.
+            </p>
+          </div>
+          <div className="space-y-3 px-3 py-3 text-xs">
+            <form className="space-y-3" onSubmit={handleSecretSubmit}>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-white/60">Name</label>
+                <input
+                  type="text"
+                  value={secretName}
+                  onChange={(event) => setSecretName(event.target.value)}
+                  placeholder="PostBridge API key"
+                  className="w-full rounded-lg glass-subtle px-3 py-2 text-xs text-white/90 placeholder:text-white/30 transition-colors focus:bg-white/[0.06] focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-white/60">Secret value</label>
+                <input
+                  type="password"
+                  value={secretValue}
+                  onChange={(event) => setSecretValue(event.target.value)}
+                  placeholder="Paste the API key"
+                  className="w-full rounded-lg glass-subtle px-3 py-2 text-xs text-white/90 placeholder:text-white/30 transition-colors focus:bg-white/[0.06] focus:outline-none"
+                />
+              </div>
+              {secretPlaceholder && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-black/20 px-3 py-2 text-[11px] text-white/50">
+                  <span className="font-mono text-white/70">{secretPlaceholder}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyPlaceholder(secretPlaceholder)}
+                    className="rounded-md bg-white/10 px-2 py-1 text-[11px] font-medium text-white/70 transition-colors hover:bg-white/20"
+                  >
+                    Copy
+                  </button>
+                </div>
+              )}
+              {secretError ? <p className="text-xs text-rose-400">{secretError}</p> : null}
+              {secretNotice ? (
+                <p className={secretNotice.toLowerCase().includes('fail') ? 'text-xs text-rose-400' : 'text-xs text-emerald-400'}>
+                  {secretNotice}
+                </p>
+              ) : null}
+              <button
+                type="submit"
+                disabled={upsertSecretMutation.isPending}
+                className="w-full rounded-lg bg-accent px-3 py-2 text-xs font-medium text-white shadow-accent-glow transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {upsertSecretMutation.isPending ? 'Saving…' : 'Save secret'}
+              </button>
+            </form>
+
+            <div className="border-t border-glass-border pt-3">
+              {isSecretsLoading ? (
+                <div className="text-white/50">Loading secrets…</div>
+              ) : secrets.length === 0 ? (
+                <div className="text-white/50">No secrets saved yet.</div>
+              ) : (
+                <ul className="space-y-2">
+                  {secrets.map((secret) => (
+                    <li key={secret.id} className="rounded-lg bg-black/20 p-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="truncate text-white/90">{secret.name}</div>
+                          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-white/40">
+                            <span className="font-mono">…{secret.last_four}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyPlaceholder(secret.placeholder)}
+                              className="rounded-md bg-white/10 px-2 py-0.5 text-[11px] font-medium text-white/60 transition-colors hover:bg-white/20"
+                            >
+                              Copy placeholder
+                            </button>
+                          </div>
+                          <div className="mt-1 font-mono text-[11px] text-white/50">{secret.placeholder}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => deleteSecretMutation.mutate(secret.id)}
+                          disabled={deleteSecretMutation.isPending}
+                          className="rounded-md px-2 py-1 text-[11px] text-white/50 transition-colors hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-50"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
         </div>
 
@@ -239,6 +441,9 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
                   ))}
                 </ul>
               )}
+            </div>
+            <div className="px-3 text-[11px] text-white/40">
+              Auth headers are supported via secrets (for example <code className="rounded bg-white/5 px-1 font-mono text-white/60">${'{'}secret:postbridge-api-key{'}'}</code>). OAuth logins are not supported.
             </div>
             <form className="space-y-3 px-3 py-3" onSubmit={handleMcpSubmit}>
               <textarea
@@ -273,13 +478,13 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
                     Replace
                   </label>
                 </div>
-                <button
-                  type="submit"
-                  disabled={upsertMcpMutation.isPending}
-                  className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white shadow-accent-glow transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {upsertMcpMutation.isPending ? 'Saving…' : 'Save'}
-                </button>
+              <button
+                type="submit"
+                disabled={upsertMcpMutation.isPending}
+                className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white shadow-accent-glow transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {upsertMcpMutation.isPending ? 'Saving MCP…' : 'Save MCP'}
+              </button>
               </div>
               {mcpError ? <p className="text-xs text-rose-400">{mcpError}</p> : null}
             </form>

@@ -11,6 +11,9 @@ vi.mock('../../api/client.js', () => ({
     deletePlugin: vi.fn().mockResolvedValue({}),
     getMcpConfig: vi.fn().mockResolvedValue({ data: { entries: { 'n8n-mcp': { url: 'https://api.example' } }, exists: true } }),
     upsertMcpConfig: vi.fn().mockResolvedValue({ data: {} }),
+    listMcpSecrets: vi.fn().mockResolvedValue({ data: [] }),
+    upsertMcpSecret: vi.fn().mockResolvedValue({ data: {} }),
+    deleteMcpSecret: vi.fn().mockResolvedValue({}),
   },
 }));
 
@@ -49,7 +52,7 @@ describe('WorkspacePluginsPanel', () => {
 
     const textarea = await screen.findByPlaceholderText(/server-name/i);
     fireEvent.change(textarea, { target: { value: '{"demo-mcp": { "url": "https://demo" }}' } });
-    const submitButton = screen.getByRole('button', { name: /Save/i });
+    const submitButton = screen.getByRole('button', { name: /Save MCP/i });
     fireEvent.click(submitButton);
 
     await waitFor(() => {

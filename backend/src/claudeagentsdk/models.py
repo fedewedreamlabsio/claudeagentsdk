@@ -27,6 +27,7 @@ class User(TimestampMixin, table=True):
     workspaces: List["Workspace"] = Relationship(back_populates="owner")
     sessions: List["WorkspaceSession"] = Relationship(back_populates="user")
     api_keys: List["UserAPIKey"] = Relationship(back_populates="user", sa_relationship_kwargs={"cascade": "all, delete-orphan"})
+    secrets: List["UserSecret"] = Relationship(back_populates="user", sa_relationship_kwargs={"cascade": "all, delete-orphan"})
 
 
 class APIProvider(str, Enum):
@@ -43,6 +44,18 @@ class UserAPIKey(TimestampMixin, table=True):
     last_four: str = Field(max_length=8)
 
     user: Optional[User] = Relationship(back_populates="api_keys")
+
+
+class UserSecret(TimestampMixin, table=True):
+    __tablename__ = "user_secrets"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    user_id: UUID = Field(foreign_key="users.id", index=True)
+    name: str = Field(max_length=100, index=True)
+    encrypted_value: str = Field()
+    last_four: str = Field(max_length=8)
+
+    user: Optional[User] = Relationship(back_populates="secrets")
 
 
 class Workspace(TimestampMixin, table=True):

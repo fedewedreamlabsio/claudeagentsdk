@@ -75,6 +75,11 @@ export const api = {
   deletePlugin: (workspaceId, pluginName) =>
     client.delete(`/api/workspaces/${workspaceId}/plugins/${encodeURIComponent(pluginName)}`),
 
+  // MCP Secrets
+  listMcpSecrets: () => client.get('/api/mcp-secrets'),
+  upsertMcpSecret: (payload) => client.post('/api/mcp-secrets', payload),
+  deleteMcpSecret: (secretId) => client.delete(`/api/mcp-secrets/${secretId}`),
+
   // Workspace MCP Config
   getMcpConfig: (workspaceId) => client.get(`/api/workspaces/${workspaceId}/mcp`),
   upsertMcpConfig: (workspaceId, payload) => client.post(`/api/workspaces/${workspaceId}/mcp`, payload),

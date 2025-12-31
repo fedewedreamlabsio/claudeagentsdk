@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import AsyncGenerator
 from uuid import UUID
@@ -27,10 +28,13 @@ from ..models import (
     Workspace,
     WorkspaceSession,
 )
+from ..secrets import load_user_secrets
 from ..schemas import RunAssistantMessageWrite, RunCreate, RunEventAppend, RunRead, RunStatusUpdate
 
 
 router = APIRouter(prefix="/api/runs", tags=["runs"])
+
+logger = logging.getLogger(__name__)
 
 
 def _utc_now() -> datetime:
@@ -197,6 +201,8 @@ def get_run_env_internal(
     if not run:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
 
+    env: dict[str, str] = {}
+
     api_key_entry = (
         session.query(UserAPIKey)
         .filter(UserAPIKey.user_id == run.user_id, UserAPIKey.provider == APIProvider.ANTHROPIC)
@@ -207,12 +213,19 @@ def get_run_env_internal(
             user_api_key = decrypt_secret(api_key_entry.encrypted_key)
         except ValueError:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Stored API key could not be decrypted")
-        return {"ANTHROPIC_API_KEY": user_api_key}
+        env["ANTHROPIC_API_KEY"] = user_api_key
 
     settings = get_settings()
-    if settings.require_byok:
+    if settings.require_byok and "ANTHROPIC_API_KEY" not in env:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="User API key is required")
-    return {}
+
+    secrets, secret_failures = load_user_secrets(session, run.user_id)
+    if secret_failures:
+        logger.warning("Failed to decrypt MCP secrets for user %s: %s", run.user_id, secret_failures)
+    if secrets:
+        env["MCP_SECRETS_JSON"] = json.dumps(secrets)
+
+    return env
 
 
 @router.get("/{run_id}/events")

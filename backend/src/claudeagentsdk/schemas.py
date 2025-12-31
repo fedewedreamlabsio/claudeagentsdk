@@ -108,6 +108,20 @@ class UserAPIKeyWrite(BaseModel):
     api_key: str
 
 
+class UserSecretRead(BaseModel):
+    id: UUID
+    name: str
+    placeholder: str
+    last_four: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class UserSecretWrite(BaseModel):
+    name: str
+    value: str
+
+
 class RunCreate(BaseModel):
     workspace_id: UUID
     workspace_session_id: Optional[UUID] = None

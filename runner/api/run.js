@@ -197,6 +197,44 @@ function transformMcpConfig(data) {
   return processed;
 }
 
+const MCP_SECRET_PATTERN = /\$\{secret:([a-z0-9][a-z0-9-]{0,63})\}/g;
+
+function resolveSecretValue(value, secrets, missing) {
+  if (typeof value === 'string') {
+    return value.replace(MCP_SECRET_PATTERN, (match, key) => {
+      if (!Object.prototype.hasOwnProperty.call(secrets, key)) {
+        missing.add(key);
+        return match;
+      }
+      return secrets[key];
+    });
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => resolveSecretValue(item, secrets, missing));
+  }
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, val]) => [key, resolveSecretValue(val, secrets, missing)])
+    );
+  }
+  return value;
+}
+
+function resolveMcpServers(servers, secrets) {
+  const resolved = {};
+  const missing = [];
+  for (const [name, cfg] of Object.entries(servers || {})) {
+    const missingNames = new Set();
+    const resolvedCfg = resolveSecretValue(cfg, secrets, missingNames);
+    if (missingNames.size > 0) {
+      missing.push({ name, missing: Array.from(missingNames) });
+      continue;
+    }
+    resolved[name] = resolvedCfg;
+  }
+  return { resolved, missing };
+}
+
 async function listPluginPaths() {
   const pluginsDir = path.join(WORKSPACE_DIR, '.claude-plugins');
   try {
@@ -223,6 +261,15 @@ async function main() {
     headers: { 'X-Runner-Token': RUNNER_TOKEN }
   });
 
+  let mcpSecrets = {};
+  if (env.MCP_SECRETS_JSON) {
+    try {
+      mcpSecrets = JSON.parse(env.MCP_SECRETS_JSON);
+    } catch {
+      mcpSecrets = {};
+    }
+  }
+
   const homeDir = path.join(WORKSPACE_DIR, '.runner-home');
   await fs.mkdir(homeDir, { recursive: true });
 
@@ -232,6 +279,17 @@ async function main() {
     mcpServers = transformMcpConfig(JSON.parse(mcpRaw));
   } catch {
     mcpServers = undefined;
+  }
+
+  if (mcpServers) {
+    const resolved = resolveMcpServers(mcpServers, mcpSecrets);
+    mcpServers = Object.keys(resolved.resolved).length ? resolved.resolved : undefined;
+    if (resolved.missing.length) {
+      const detail = resolved.missing
+        .map((entry) => `${entry.name} (${entry.missing.join(', ')})`)
+        .join('; ');
+      await postEvents([{ type: 'text', payload: { content: `Skipping MCP server(s) with missing secrets: ${detail}\n` } }]);
+    }
   }
 
   const plugins = await listPluginPaths();
