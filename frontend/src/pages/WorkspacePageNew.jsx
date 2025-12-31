@@ -156,6 +156,8 @@ const WorkspacePageNew = () => {
   const gridWorkspaceIds = selectedWorkspaceIds.filter(Boolean);
   const gridColumns =
     gridWorkspaceIds.length <= 2 ? Math.max(gridWorkspaceIds.length, 1) : 2;
+  const gridRows =
+    gridColumns > 0 ? Math.ceil(gridWorkspaceIds.length / gridColumns) : 1;
 
   const {
     data: workspace,
@@ -298,7 +300,7 @@ const WorkspacePageNew = () => {
         {/* Main Content Area */}
         <main className="flex flex-1 min-h-0 flex-col overflow-hidden">
           {isGodMode ? (
-            <div className="flex-1 min-h-0 overflow-y-auto p-4">
+            <div className="flex-1 min-h-0 overflow-hidden p-4">
               {gridWorkspaceIds.length === 0 ? (
                 <div className="flex h-full items-center justify-center p-6">
                   <div className="text-center animate-fade-in max-w-sm">
@@ -322,10 +324,10 @@ const WorkspacePageNew = () => {
                 </div>
               ) : (
                 <div
-                  className="grid min-h-full gap-4"
+                  className="grid h-full min-h-0 gap-4"
                   style={{
                     gridTemplateColumns: `repeat(${gridColumns}, minmax(360px, 1fr))`,
-                    gridAutoRows: 'minmax(420px, 1fr)',
+                    gridTemplateRows: `repeat(${gridRows}, minmax(0, 1fr))`,
                   }}
                 >
                   {gridWorkspaceIds.map((workspaceId) => (
