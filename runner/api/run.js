@@ -286,9 +286,9 @@ async function main() {
     mcpServers = Object.keys(resolved.resolved).length ? resolved.resolved : undefined;
     if (resolved.missing.length) {
       const detail = resolved.missing
-        .map((entry) => `${entry.name} (${entry.missing.join(', ')})`)
+        .map((entry) => entry.name + ' (' + entry.missing.join(', ') + ')')
         .join('; ');
-      await postEvents([{ type: 'log', payload: { content: `Skipping MCP server(s) with missing secrets: ${detail}\n` } }]);
+      await postEvents([{ type: 'log', payload: { content: 'Skipping MCP server(s) with missing secrets: ' + detail + '\n' } }]);
     }
   }
 
