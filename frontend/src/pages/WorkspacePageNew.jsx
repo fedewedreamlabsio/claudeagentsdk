@@ -226,7 +226,7 @@ const WorkspacePageNew = () => {
   const topBarCost = isGodMode ? focusedMetrics?.cost || 0 : totalCostUsd || 0;
 
   return (
-    <div className="flex min-h-screen flex-col bg-canvas text-white/90 ambient-glow overflow-x-hidden">
+    <div className="flex h-full min-h-0 flex-col bg-canvas text-white/90 ambient-glow overflow-x-hidden">
       <TopBar
         connectionStatus={topBarStatus}
         totalCostUsd={topBarCost}

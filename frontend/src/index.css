@@ -288,11 +288,13 @@ html.mobile-app #root {
 html.workspace-desktop,
 html.workspace-desktop body {
   height: 100%;
+  min-height: 0;
   overflow: hidden;
 }
 
 html.workspace-desktop #root {
   height: 100%;
+  min-height: 0;
   overflow: hidden;
 }
 
