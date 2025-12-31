@@ -7,6 +7,10 @@ const MobileShell = () => {
 
     // Prefer window.innerHeight until the keyboard is open, then use visualViewport.height.
     const viewport = window.visualViewport;
+    const resetPageScroll = () => {
+      if (window.scrollY === 0) return;
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    };
 
     const updateHeight = () => {
       const windowHeight = window.innerHeight;
@@ -21,6 +25,7 @@ const MobileShell = () => {
           ? viewportHeight
           : windowHeight;
       document.documentElement.style.setProperty('--vh', `${height}px`);
+      resetPageScroll();
     };
 
     updateHeight();
