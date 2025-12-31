@@ -11,8 +11,15 @@ const MobileShell = () => {
     const updateHeight = () => {
       const windowHeight = window.innerHeight;
       const viewportHeight = viewport?.height ?? windowHeight;
+      const isStandalone =
+        window.matchMedia('(display-mode: standalone)').matches ||
+        window.navigator.standalone === true;
       const keyboardActive = windowHeight - viewportHeight > 80;
-      const height = keyboardActive ? viewportHeight : windowHeight;
+      const height = isStandalone
+        ? viewportHeight
+        : keyboardActive
+          ? viewportHeight
+          : windowHeight;
       document.documentElement.style.setProperty('--vh', `${height}px`);
     };
 
