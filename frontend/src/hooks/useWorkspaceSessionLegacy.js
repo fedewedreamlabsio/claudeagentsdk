@@ -4,6 +4,8 @@ import { useAuth } from '@clerk/clerk-react';
 import { api, buildWebSocketUrl } from '../api/client.js';
 import useWorkspaceSessionStore from '../store/useWorkspaceSessionStore.js';
 
+// Legacy WebSocket-based session hook (pre-runner).
+
 const convertMessage = (message) => ({
   id: message.id,
   role: message.role,

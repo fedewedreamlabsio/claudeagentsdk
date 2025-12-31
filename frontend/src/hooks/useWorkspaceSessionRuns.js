@@ -400,7 +400,11 @@ export const useWorkspaceSession = (options) => {
     isProcessing,
     totalCostUsd,
     sendMessage,
-    reconnect: () => {},
+    reconnect: () => {
+      if (typeof window !== 'undefined' && window.location) {
+        window.location.reload();
+      }
+    },
     requiresUserApiKey: requireUserApiKey,
     userHasApiKey: userHasKey,
   };
