@@ -129,8 +129,7 @@ const ChatPanel = ({ messages, isProcessing, connectionStatus, onReconnect, comp
   const scrollToBottom = useCallback(() => {
     const container = containerRef.current;
     if (!container) return;
-    bottomRef.current?.scrollIntoView({ block: 'end' });
-    container.scrollTop = container.scrollHeight;
+    container.scrollTo({ top: container.scrollHeight, behavior: 'auto' });
     isAtBottomRef.current = true;
     setIsAtBottom(true);
   }, []);
