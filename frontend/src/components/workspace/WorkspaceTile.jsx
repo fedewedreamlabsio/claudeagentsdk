@@ -88,7 +88,7 @@ const WorkspaceTile = ({
   return (
     <section
       className={clsx(
-        'flex min-h-0 flex-col rounded-2xl border bg-white/5 shadow-soft transition-all',
+        'flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border bg-white/5 shadow-soft transition-all',
         isFocused ? 'border-accent/40 shadow-accent-glow' : 'border-glass-border'
       )}
       onClick={() => onFocus?.(workspaceId)}

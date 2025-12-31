@@ -154,6 +154,8 @@ const WorkspacePageNew = () => {
   const singleWorkspaceId = isGodMode ? null : selectedWorkspaceId;
   const uploadWorkspaceId = isGodMode ? focusedWorkspaceId : selectedWorkspaceId;
   const gridWorkspaceIds = selectedWorkspaceIds.filter(Boolean);
+  const gridColumns =
+    gridWorkspaceIds.length <= 2 ? Math.max(gridWorkspaceIds.length, 1) : 2;
 
   const {
     data: workspace,
@@ -320,9 +322,9 @@ const WorkspacePageNew = () => {
                 </div>
               ) : (
                 <div
-                  className="grid min-h-0 gap-4"
+                  className="grid min-h-full gap-4"
                   style={{
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))',
+                    gridTemplateColumns: `repeat(${gridColumns}, minmax(360px, 1fr))`,
                     gridAutoRows: 'minmax(420px, 1fr)',
                   }}
                 >
