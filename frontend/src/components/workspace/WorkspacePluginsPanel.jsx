@@ -443,13 +443,13 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
               )}
             </div>
             <div className="px-3 text-[11px] text-white/40">
-              Auth headers are supported via secrets (for example <code className="rounded bg-white/5 px-1 font-mono text-white/60">${'{'}secret:postbridge-api-key{'}'}</code>). OAuth logins are not supported.
+              Composio links are supported — paste the full URL. Auth headers are supported via secrets (for example <code className="rounded bg-white/5 px-1 font-mono text-white/60">${'{'}secret:postbridge-api-key{'}'}</code>). OAuth logins are not supported.
             </div>
             <form className="space-y-3 px-3 py-3" onSubmit={handleMcpSubmit}>
               <textarea
                 value={mcpSnippet}
                 onChange={(event) => setMcpSnippet(event.target.value)}
-                placeholder='{"server-name": { "url": "https://..." }}'
+                placeholder='{"composio": { "url": "https://backend.composio.dev/v3/mcp/..." }}'
                 className="h-24 w-full rounded-xl glass-subtle px-3 py-2 font-mono text-xs text-white/90 placeholder:text-white/30 transition-colors focus:bg-white/[0.06] focus:outline-none"
                 spellCheck={false}
               />

@@ -50,7 +50,7 @@ describe('WorkspacePluginsPanel', () => {
   it('submits MCP snippet', async () => {
     renderWithClient(<WorkspacePluginsPanel workspaceId="workspace-1" />);
 
-    const textarea = await screen.findByPlaceholderText(/server-name/i);
+    const textarea = await screen.findByPlaceholderText(/composio/i);
     fireEvent.change(textarea, { target: { value: '{"demo-mcp": { "url": "https://demo" }}' } });
     const submitButton = screen.getByRole('button', { name: /Save MCP/i });
     fireEvent.click(submitButton);
