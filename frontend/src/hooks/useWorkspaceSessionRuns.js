@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@clerk/clerk-react';
 
 import { api } from '../api/client.js';
@@ -138,6 +138,8 @@ export const useWorkspaceSession = (options) => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [totalCostUsd, setTotalCostUsd] = useState(0);
   const [runnerStatus, setRunnerStatus] = useState(null);
+  const pendingTextRef = useRef('');
+  const flushTimerRef = useRef(null);
 
   const resumeSessionIdRef = useRef(resumeSessionId);
   const workspaceIdRef = useRef(workspaceId);
@@ -166,6 +168,11 @@ export const useWorkspaceSession = (options) => {
       setConnectionStatus('idle');
       setRunnerStatus(null);
       lastFetchedSessionIdRef.current = null;
+      pendingTextRef.current = '';
+      if (flushTimerRef.current) {
+        window.clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
     }
   }, [workspaceId]);
 
@@ -177,8 +184,61 @@ export const useWorkspaceSession = (options) => {
       setIsProcessing(false);
       setRunnerStatus(null);
       lastFetchedSessionIdRef.current = null;
+      pendingTextRef.current = '';
+      if (flushTimerRef.current) {
+        window.clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
     }
   }, [currentSessionId]);
+
+  const flushPendingText = useCallback(() => {
+    if (flushTimerRef.current) {
+      window.clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+    const pending = pendingTextRef.current;
+    if (!pending) return;
+    pendingTextRef.current = '';
+    setRunnerStatus(null);
+    setMessages((prev) => {
+      if (!prev.length || prev[prev.length - 1].role !== 'assistant' || !prev[prev.length - 1].streaming) {
+        return [
+          ...prev,
+          {
+            id: `assistant-stream-${Date.now()}`,
+            role: 'assistant',
+            content: pending,
+            createdAt: new Date().toISOString(),
+            streaming: true,
+          },
+        ];
+      }
+      const updated = [...prev];
+      updated[updated.length - 1] = {
+        ...updated[updated.length - 1],
+        content: `${updated[updated.length - 1].content}${pending}`,
+      };
+      return updated;
+    });
+  }, []);
+
+  const scheduleFlush = useCallback(() => {
+    if (flushTimerRef.current) return;
+    flushTimerRef.current = window.setTimeout(() => {
+      flushTimerRef.current = null;
+      flushPendingText();
+    }, 120);
+  }, [flushPendingText]);
+
+  useEffect(() => {
+    return () => {
+      if (flushTimerRef.current) {
+        window.clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!isSignedIn || !currentSessionId) {
@@ -248,6 +308,11 @@ export const useWorkspaceSession = (options) => {
     setIsProcessing(true);
     setConnectionStatus('streaming');
     setRunnerStatus(null);
+    pendingTextRef.current = '';
+    if (flushTimerRef.current) {
+      window.clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
 
     (async () => {
       try {
@@ -279,27 +344,8 @@ export const useWorkspaceSession = (options) => {
             if (eventType === 'text') {
               const text = payload.content || '';
               if (!text) return;
-              setRunnerStatus(null);
-              setMessages((prev) => {
-                if (!prev.length || prev[prev.length - 1].role !== 'assistant' || !prev[prev.length - 1].streaming) {
-                  return [
-                    ...prev,
-                    {
-                      id: `assistant-stream-${Date.now()}`,
-                      role: 'assistant',
-                      content: text,
-                      createdAt: new Date().toISOString(),
-                      streaming: true,
-                    },
-                  ];
-                }
-                const updated = [...prev];
-                updated[updated.length - 1] = {
-                  ...updated[updated.length - 1],
-                  content: `${updated[updated.length - 1].content}${text}`,
-                };
-                return updated;
-              });
+              pendingTextRef.current += text;
+              scheduleFlush();
               return;
             }
 
@@ -351,6 +397,7 @@ export const useWorkspaceSession = (options) => {
                 setTotalCostUsd(payload.total_cost_usd);
               }
               if (isTerminalStatus(statusValue)) {
+                flushPendingText();
                 setRunnerStatus(null);
                 setIsProcessing(false);
                 setConnectionStatus(statusValue === 'completed' ? 'connected' : 'error');
@@ -365,6 +412,7 @@ export const useWorkspaceSession = (options) => {
             }
 
             if (eventType === 'error') {
+              flushPendingText();
               setRunnerStatus(null);
               setIsProcessing(false);
               setConnectionStatus('error');

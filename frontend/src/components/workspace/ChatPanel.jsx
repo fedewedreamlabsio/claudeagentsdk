@@ -50,6 +50,13 @@ const MessageBubble = ({ message, compact }) => {
 
   const renderContent = () => {
     if (isAssistant) {
+      if (message.streaming) {
+        return (
+          <pre className="whitespace-pre-wrap font-sans text-sm">
+            {message.content}
+          </pre>
+        );
+      }
       return (
         <div className="prose prose-invert prose-sm max-w-none">
           <ReactMarkdown

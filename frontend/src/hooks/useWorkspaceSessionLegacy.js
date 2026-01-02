@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@clerk/clerk-react';
 
 import { api, buildWebSocketUrl } from '../api/client.js';
@@ -85,6 +85,8 @@ export const useWorkspaceSession = (options) => {
   const workspaceIdRef = useRef(workspaceId);
   const lastFetchedSessionIdRef = useRef(null);
   const warnedWorkspaceRef = useRef(null);
+  const pendingTextRef = useRef('');
+  const flushTimerRef = useRef(null);
 
   const clearReconnectTimer = () => {
     if (reconnectTimerRef.current) {
@@ -127,6 +129,11 @@ export const useWorkspaceSession = (options) => {
       setConnectionStatus('idle');
       lastFetchedSessionIdRef.current = null;
       warnedWorkspaceRef.current = null;
+      pendingTextRef.current = '';
+      if (flushTimerRef.current) {
+        window.clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
     }
   }, [workspaceId]);
 
@@ -137,8 +144,60 @@ export const useWorkspaceSession = (options) => {
       setTotalCostUsd(0);
       setIsProcessing(false);
       lastFetchedSessionIdRef.current = null;
+      pendingTextRef.current = '';
+      if (flushTimerRef.current) {
+        window.clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
     }
   }, [currentSessionId]);
+
+  const flushPendingText = useCallback(() => {
+    if (flushTimerRef.current) {
+      window.clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+    const pending = pendingTextRef.current;
+    if (!pending) return;
+    pendingTextRef.current = '';
+    setMessages((prev) => {
+      if (!prev.length || prev[prev.length - 1].role !== 'assistant' || !prev[prev.length - 1].streaming) {
+        return [
+          ...prev,
+          {
+            id: `assistant-stream-${Date.now()}`,
+            role: 'assistant',
+            content: pending,
+            createdAt: new Date().toISOString(),
+            streaming: true,
+          },
+        ];
+      }
+      const updated = [...prev];
+      updated[updated.length - 1] = {
+        ...updated[updated.length - 1],
+        content: `${updated[updated.length - 1].content}${pending}`,
+      };
+      return updated;
+    });
+  }, []);
+
+  const scheduleFlush = useCallback(() => {
+    if (flushTimerRef.current) return;
+    flushTimerRef.current = window.setTimeout(() => {
+      flushTimerRef.current = null;
+      flushPendingText();
+    }, 120);
+  }, [flushPendingText]);
+
+  useEffect(() => {
+    return () => {
+      if (flushTimerRef.current) {
+        window.clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!workspaceId || !requireUserApiKey) {
@@ -260,12 +319,22 @@ export const useWorkspaceSession = (options) => {
           setConnectionStatus('disconnected');
           wsRef.current = null;
           setIsProcessing(false);
+          pendingTextRef.current = '';
+          if (flushTimerRef.current) {
+            window.clearTimeout(flushTimerRef.current);
+            flushTimerRef.current = null;
+          }
           scheduleReconnect();
         });
 
         ws.addEventListener('error', () => {
           if (cancelled) return;
           setConnectionStatus('error');
+          pendingTextRef.current = '';
+          if (flushTimerRef.current) {
+            window.clearTimeout(flushTimerRef.current);
+            flushTimerRef.current = null;
+          }
           scheduleReconnect();
         });
 
@@ -291,26 +360,10 @@ export const useWorkspaceSession = (options) => {
               case 'text':
                 setIsProcessing(true);
                 setConnectionStatus('streaming');
-                setMessages((prev) => {
-                  if (!prev.length || prev[prev.length - 1].role !== 'assistant' || !prev[prev.length - 1].streaming) {
-                    return [
-                      ...prev,
-                      {
-                        id: `assistant-stream-${Date.now()}`,
-                        role: 'assistant',
-                        content: data.content,
-                        createdAt: new Date().toISOString(),
-                        streaming: true,
-                      },
-                    ];
-                  }
-                  const updated = [...prev];
-                  updated[updated.length - 1] = {
-                    ...updated[updated.length - 1],
-                    content: `${updated[updated.length - 1].content}${data.content}`,
-                  };
-                  return updated;
-                });
+                if (data.content) {
+                  pendingTextRef.current += data.content;
+                  scheduleFlush();
+                }
                 break;
               case 'tool_event':
                 setToolEvents((prev) => {
@@ -340,6 +393,7 @@ export const useWorkspaceSession = (options) => {
                 });
                 break;
               case 'complete':
+                flushPendingText();
                 setIsProcessing(false);
                 setConnectionStatus('connected');
                 setTotalCostUsd(data.cost_usd || 0);
@@ -474,6 +528,12 @@ export const useWorkspaceSession = (options) => {
         streaming: false,
       },
     ]);
+
+    pendingTextRef.current = '';
+    if (flushTimerRef.current) {
+      window.clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
 
     ws.send(JSON.stringify({ message: trimmed }));
     setIsProcessing(true);
