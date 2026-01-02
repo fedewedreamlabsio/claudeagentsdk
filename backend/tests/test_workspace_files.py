@@ -13,6 +13,8 @@ os.environ.setdefault("CLERK_TEST_MODE", "true")
 
 from app import app  # noqa: E402
 from claudeagentsdk.config import get_settings  # noqa: E402
+from claudeagentsdk.db import SessionLocal  # noqa: E402
+from claudeagentsdk.models import Workspace  # noqa: E402
 
 pytestmark = pytest.mark.anyio
 
@@ -175,3 +177,27 @@ async def test_workspace_file_content_rejects_binary():
         )
         assert content_resp.status_code == 415
         assert content_resp.json()["detail"] == "File is binary and cannot be displayed as text"
+
+
+async def test_delete_workspace_with_invalid_directory_path():
+    async with build_client() as client:
+        headers = auth_headers("delete@example.com")
+        workspace_id = await _create_workspace(client, headers)
+
+        with SessionLocal() as session:
+            workspace = session.get(Workspace, workspace_id)
+            workspace.directory_path = ""
+            session.add(workspace)
+            session.commit()
+
+        delete_resp = await client.delete(
+            f"/api/workspaces/{workspace_id}",
+            headers=headers,
+        )
+        assert delete_resp.status_code == 204, delete_resp.text
+
+        get_resp = await client.get(
+            f"/api/workspaces/{workspace_id}",
+            headers=headers,
+        )
+        assert get_resp.status_code == 404

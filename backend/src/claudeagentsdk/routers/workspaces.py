@@ -352,9 +352,29 @@ def delete_workspace(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
 
     # Delete directory and all files
-    workspace_dir = Path(workspace.directory_path)
-    if workspace_dir.exists():
-        shutil.rmtree(workspace_dir)
+    if workspace.directory_path:
+        workspace_dir = Path(workspace.directory_path)
+        settings = get_settings()
+        base_dir = Path(settings.workspace_root).resolve()
+        try:
+            resolved_dir = workspace_dir.resolve()
+            resolved_dir.relative_to(base_dir)
+        except Exception as exc:
+            logger.warning(
+                "Skipping workspace directory cleanup for %s: %s",
+                workspace_id,
+                exc,
+            )
+        else:
+            if resolved_dir.exists():
+                try:
+                    shutil.rmtree(resolved_dir)
+                except Exception as exc:
+                    logger.warning(
+                        "Failed to remove workspace directory %s: %s",
+                        resolved_dir,
+                        exc,
+                    )
 
     # Delete from database (cascade deletes files)
     session.delete(workspace)
