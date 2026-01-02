@@ -147,7 +147,11 @@ const ChatPanel = ({
   const scrollToBottom = useCallback(() => {
     const container = containerRef.current;
     if (!container) return;
-    container.scrollTo({ top: container.scrollHeight, behavior: 'auto' });
+    if (typeof container.scrollTo === 'function') {
+      container.scrollTo({ top: container.scrollHeight, behavior: 'auto' });
+    } else {
+      container.scrollTop = container.scrollHeight;
+    }
     isAtBottomRef.current = true;
     setIsAtBottom(true);
   }, []);
