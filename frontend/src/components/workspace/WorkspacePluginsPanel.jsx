@@ -80,8 +80,11 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
   const [secretValue, setSecretValue] = useState('');
   const [secretError, setSecretError] = useState(null);
   const [secretNotice, setSecretNotice] = useState(null);
+  const [marketplaceError, setMarketplaceError] = useState(null);
+  const [marketplaceNotice, setMarketplaceNotice] = useState(null);
   const fileInputRef = useRef(null);
   const secretTimerRef = useRef(null);
+  const marketplaceTimerRef = useRef(null);
   const queryClient = useQueryClient();
 
   const secretSlug = useMemo(() => slugifySecretName(secretName), [secretName]);
@@ -133,6 +136,26 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
     },
     enabled: Boolean(workspaceId),
   });
+
+  const {
+    data: marketplaceSkills = [],
+    isLoading: isMarketplaceLoading,
+  } = useQuery({
+    queryKey: ['marketplace-skills'],
+    queryFn: async () => {
+      const { data } = await api.listMarketplaceSkills();
+      return data;
+    },
+    enabled: Boolean(workspaceId),
+  });
+
+  const installedPluginNames = useMemo(
+    () =>
+      plugins
+        .map((plugin) => plugin.plugin_name || plugin.manifest?.name)
+        .filter(Boolean),
+    [plugins],
+  );
 
   const uploadMutation = useMutation({
     mutationFn: (file) => api.uploadPlugin(workspaceId, file),
@@ -188,6 +211,46 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
     mutationFn: (secretId) => api.deleteMcpSecret(secretId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['mcp-secrets'] });
+    },
+  });
+
+  const publishMutation = useMutation({
+    mutationFn: (pluginName) => api.publishMarketplaceSkill({ workspaceId, pluginName }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['marketplace-skills'] });
+      setMarketplaceError(null);
+      setMarketplaceNotice('Shared to marketplace');
+      if (marketplaceTimerRef.current) {
+        window.clearTimeout(marketplaceTimerRef.current);
+      }
+      marketplaceTimerRef.current = window.setTimeout(() => {
+        setMarketplaceNotice(null);
+        marketplaceTimerRef.current = null;
+      }, 2000);
+    },
+    onError: (err) => {
+      const detail = err?.response?.data?.detail || 'Failed to publish skill.';
+      setMarketplaceError(detail);
+    },
+  });
+
+  const importMutation = useMutation({
+    mutationFn: (skillId) => api.importMarketplaceSkill(skillId, workspaceId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['workspace-plugins', workspaceId] });
+      setMarketplaceError(null);
+      setMarketplaceNotice('Imported');
+      if (marketplaceTimerRef.current) {
+        window.clearTimeout(marketplaceTimerRef.current);
+      }
+      marketplaceTimerRef.current = window.setTimeout(() => {
+        setMarketplaceNotice(null);
+        marketplaceTimerRef.current = null;
+      }, 2000);
+    },
+    onError: (err) => {
+      const detail = err?.response?.data?.detail || 'Failed to import skill.';
+      setMarketplaceError(detail);
     },
   });
 
@@ -267,6 +330,9 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
     return () => {
       if (secretTimerRef.current) {
         window.clearTimeout(secretTimerRef.current);
+      }
+      if (marketplaceTimerRef.current) {
+        window.clearTimeout(marketplaceTimerRef.current);
       }
     };
   }, []);
@@ -388,14 +454,73 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
                           {description || 'Skill bundle'}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => deleteMutation.mutate(name)}
-                        disabled={deleteMutation.isPending}
-                        className="ml-2 rounded-lg px-2 py-1 text-xs text-white/50 transition-colors hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-50"
-                      >
-                        Remove
-                      </button>
+                      <div className="flex flex-shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => publishMutation.mutate(name)}
+                          disabled={publishMutation.isPending}
+                          className="rounded-lg px-2 py-1 text-xs text-white/60 transition-colors hover:bg-white/10 disabled:opacity-50"
+                        >
+                          {publishMutation.isPending ? 'Sharing…' : 'Share'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteMutation.mutate(name)}
+                          disabled={deleteMutation.isPending}
+                          className="rounded-lg px-2 py-1 text-xs text-white/50 transition-colors hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-50"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </div>
+
+        <div className="rounded-xl glass-subtle">
+          <div className="border-b border-glass-border px-3 py-2.5">
+            <h3 className="text-sm font-semibold text-white/80">Marketplace</h3>
+            <p className="mt-1 text-xs text-white/40">
+              Browse shared skills from other users and import them into this workspace.
+            </p>
+          </div>
+          <div className="scrollbar-thin max-h-40 space-y-2 overflow-y-auto px-3 py-3 text-sm">
+            {marketplaceNotice ? (
+              <div className="rounded-lg bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">{marketplaceNotice}</div>
+            ) : null}
+            {marketplaceError ? (
+              <div className="rounded-lg bg-rose-500/10 px-3 py-2 text-xs text-rose-200">{marketplaceError}</div>
+            ) : null}
+            {isMarketplaceLoading ? (
+              <div className="text-white/50">Loading marketplace…</div>
+            ) : marketplaceSkills.length === 0 ? (
+              <div className="text-white/50">No shared skills yet.</div>
+            ) : (
+              <ul className="space-y-2">
+                {marketplaceSkills.map((skill) => {
+                  const installed = installedPluginNames.includes(skill.plugin_name) || installedPluginNames.includes(skill.display_name);
+                  return (
+                    <li key={skill.id} className="rounded-lg bg-black/20 p-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="truncate text-white/90">{skill.display_name}</div>
+                          <div className="mt-0.5 truncate text-xs text-white/50">
+                            {skill.version ? <span className="mr-2">v{skill.version}</span> : null}
+                            {skill.description || 'Shared skill'}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => importMutation.mutate(skill.id)}
+                          disabled={importMutation.isPending || installed}
+                          className="rounded-lg px-2 py-1 text-xs text-white/60 transition-colors hover:bg-white/10 disabled:opacity-50"
+                        >
+                          {installed ? 'Installed' : importMutation.isPending ? 'Importing…' : 'Import'}
+                        </button>
+                      </div>
                     </li>
                   );
                 })}

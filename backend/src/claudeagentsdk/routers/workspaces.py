@@ -154,6 +154,103 @@ def _import_skill_archive(extract_root: Path, plugins_root: Path, workspace: Wor
     return plugin_name, dest
 
 
+def _install_plugin_archive(
+    content: bytes,
+    *,
+    workspace: Workspace,
+    plugins_root: Path,
+) -> tuple[str, dict, Path]:
+    """Install a plugin archive into the workspace plugins directory.
+
+    Returns the plugin name, manifest, and destination path.
+    """
+
+    if len(content) > MAX_PLUGIN_ARCHIVE_SIZE_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Plugin archive too large")
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as zf:
+            # Basic zip-slip prevention and size accounting
+            total_size = 0
+            for info in zf.infolist():
+                name = info.filename
+                if name.startswith("/") or name.startswith("\\"):
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid archive path")
+
+                parts = Path(name).parts
+                if any(part in ("..", "") for part in parts):
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid archive path")
+
+                total_size += info.file_size
+                if total_size > MAX_PLUGIN_ARCHIVE_SIZE_BYTES:
+                    raise HTTPException(
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        detail="Plugin archive too large",
+                    )
+
+            with tempfile.TemporaryDirectory() as tmpdir:
+                extract_root = Path(tmpdir)
+                zf.extractall(path=extract_root)
+
+                candidates = []
+
+                # Case 1: manifest at archive root
+                if (extract_root / ".claude-plugin" / "plugin.json").exists():
+                    candidates.append(extract_root)
+
+                # Case 2: manifest in a single top-level folder
+                for child in extract_root.iterdir():
+                    if not child.is_dir():
+                        continue
+                    if (child / ".claude-plugin" / "plugin.json").exists():
+                        candidates.append(child)
+
+                # Deduplicate candidates
+                unique_candidates = []
+                seen = set()
+                for c in candidates:
+                    key = str(c.resolve())
+                    if key not in seen:
+                        seen.add(key)
+                        unique_candidates.append(c)
+
+                if unique_candidates:
+                    if len(unique_candidates) > 1:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Archive contains multiple plugins; upload one at a time",
+                        )
+
+                    plugin_root = unique_candidates[0]
+                    manifest = load_plugin_manifest(plugin_root)
+                    plugin_name = (manifest or {}).get("name") or plugin_root.name
+
+                    dest = plugins_root / plugin_name
+                    dest = _ensure_within_workspace(workspace, dest)
+
+                    if dest.exists():
+                        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Plugin already installed")
+
+                    shutil.move(str(plugin_root), str(dest))
+                else:
+                    # No plugin manifest present; try treating this as a
+                    # skill-only export from Claude and wrap it into a
+                    # minimal plugin.
+                    plugin_name, dest = _import_skill_archive(extract_root, plugins_root, workspace)
+
+                manifest = load_plugin_manifest(dest) or {}
+
+    except HTTPException:
+        raise
+    except zipfile.BadZipFile:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid archive (file is not a valid ZIP)")
+    except Exception as exc:  # pragma: no cover - unexpected failure
+        logger.exception("Failed to process plugin archive for workspace %s", workspace.id)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to process plugin archive") from exc
+
+    return plugin_name, manifest, dest
+
+
 def _load_mcp_entries(config_path: Path) -> Dict[str, Any]:
     """Load MCP server entries from config file.
 
@@ -684,88 +781,11 @@ async def upload_plugin(
     # Read the full content once so we can enforce size limits and hand
     # it to zipfile.ZipFile safely.
     content = await file.read()
-    if len(content) > MAX_PLUGIN_ARCHIVE_SIZE_BYTES:
-        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Plugin archive too large")
-
-    try:
-        with zipfile.ZipFile(io.BytesIO(content)) as zf:
-            # Basic zip-slip prevention and size accounting
-            total_size = 0
-            for info in zf.infolist():
-                name = info.filename
-                if name.startswith("/") or name.startswith("\\"):
-                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid archive path")
-
-                parts = Path(name).parts
-                if any(part in ("..", "") for part in parts):
-                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid archive path")
-
-                total_size += info.file_size
-                if total_size > MAX_PLUGIN_ARCHIVE_SIZE_BYTES:
-                    raise HTTPException(
-                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                        detail="Plugin archive too large",
-                    )
-
-            with tempfile.TemporaryDirectory() as tmpdir:
-                extract_root = Path(tmpdir)
-                zf.extractall(path=extract_root)
-
-                candidates = []
-
-                # Case 1: manifest at archive root
-                if (extract_root / ".claude-plugin" / "plugin.json").exists():
-                    candidates.append(extract_root)
-
-                # Case 2: manifest in a single top-level folder
-                for child in extract_root.iterdir():
-                    if not child.is_dir():
-                        continue
-                    if (child / ".claude-plugin" / "plugin.json").exists():
-                        candidates.append(child)
-
-                # Deduplicate candidates
-                unique_candidates = []
-                seen = set()
-                for c in candidates:
-                    key = str(c.resolve())
-                    if key not in seen:
-                        seen.add(key)
-                        unique_candidates.append(c)
-
-                if unique_candidates:
-                    if len(unique_candidates) > 1:
-                        raise HTTPException(
-                            status_code=status.HTTP_400_BAD_REQUEST,
-                            detail="Archive contains multiple plugins; upload one at a time",
-                        )
-
-                    plugin_root = unique_candidates[0]
-                    manifest = load_plugin_manifest(plugin_root)
-                    plugin_name = (manifest or {}).get("name") or plugin_root.name
-
-                    dest = plugins_root / plugin_name
-                    dest = _ensure_within_workspace(workspace, dest)
-
-                    if dest.exists():
-                        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Plugin already installed")
-
-                    shutil.move(str(plugin_root), str(dest))
-                else:
-                    # No plugin manifest present; try treating this as a
-                    # skill-only export from Claude and wrap it into a
-                    # minimal plugin.
-                    plugin_name, dest = _import_skill_archive(extract_root, plugins_root, workspace)
-
-    except HTTPException:
-        raise
-    except zipfile.BadZipFile:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid archive (file is not a valid ZIP)")
-    except Exception as exc:  # pragma: no cover - unexpected failure
-        logger.exception("Failed to upload plugin for workspace %s", workspace_id)
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to process plugin archive") from exc
-
-    manifest = load_plugin_manifest(dest) or {}
+    plugin_name, manifest, dest = _install_plugin_archive(
+        content,
+        workspace=workspace,
+        plugins_root=plugins_root,
+    )
     return {
         "plugin_name": plugin_name,
         "manifest": manifest,

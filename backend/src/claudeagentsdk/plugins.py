@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import io
 import json
+import zipfile
 from pathlib import Path
 from typing import List, Optional
+
+MAX_PLUGIN_ARCHIVE_SIZE_BYTES = 50 * 1024 * 1024  # 50MB
 
 from .config import get_settings
 from .models import Workspace
@@ -69,3 +73,31 @@ def discover_plugins(workspace: Workspace) -> List[Path]:
         results.append(child)
 
     return results
+
+
+def build_plugin_archive(plugin_root: Path) -> bytes:
+    """Create a ZIP archive (as bytes) from an installed plugin directory.
+
+    The archive includes the plugin root folder so it can be re-installed
+    using the existing upload/import pipeline. Raises ``ValueError`` if the
+    manifest is missing or the resulting archive exceeds the size limit.
+    """
+
+    manifest_path = plugin_root / ".claude-plugin" / "plugin.json"
+    if not manifest_path.exists():
+        raise ValueError("Plugin manifest not found; cannot publish plugin")
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for path in plugin_root.rglob("*"):
+            if not path.is_file():
+                continue
+
+            rel = path.relative_to(plugin_root.parent)
+            zf.write(path, arcname=str(rel).replace("\\", "/"))
+
+    archive = buffer.getvalue()
+    if len(archive) > MAX_PLUGIN_ARCHIVE_SIZE_BYTES:
+        raise ValueError("Plugin archive too large to publish")
+
+    return archive

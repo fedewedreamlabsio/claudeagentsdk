@@ -9,6 +9,7 @@ from httpx import ASGITransport, AsyncClient
 os.environ.setdefault("DATABASE_URL", "sqlite:///./test_app.db")
 os.environ.setdefault("JWT_SECRET_KEY", "super-secret")
 os.environ.setdefault("CLERK_TEST_MODE", "true")
+os.environ.setdefault("FERNET_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 
 from app import app  # noqa: E402
 

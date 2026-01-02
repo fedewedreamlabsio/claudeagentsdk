@@ -55,6 +55,7 @@ from claudeagentsdk.models import (
 from claudeagentsdk.plugins import discover_plugins
 from claudeagentsdk.routers import auth as auth_router
 from claudeagentsdk.routers import files as files_router
+from claudeagentsdk.routers import marketplace as marketplace_router
 from claudeagentsdk.routers import runs as runs_router
 from claudeagentsdk.routers import secrets as secrets_router
 from claudeagentsdk.routers import sessions as sessions_router
@@ -343,6 +344,7 @@ if allow_origin_regex:
 app.add_middleware(CORSMiddleware, **cors_kwargs)
 
 app.include_router(auth_router.router)
+app.include_router(marketplace_router.router)
 app.include_router(workspaces_router.router)
 app.include_router(sessions_router.router)
 app.include_router(files_router.router)

@@ -185,3 +185,23 @@ class RunStatusUpdate(BaseModel):
 
 class RunAssistantMessageWrite(BaseModel):
     content: str
+
+
+class MarketplaceSkillRead(BaseModel):
+    id: UUID
+    plugin_name: str
+    display_name: str
+    description: Optional[str]
+    version: Optional[str]
+    owner_id: UUID
+    created_at: datetime
+    updated_at: datetime
+
+
+class MarketplaceSkillPublish(BaseModel):
+    workspace_id: UUID
+    plugin_name: str
+
+
+class MarketplaceSkillImport(BaseModel):
+    workspace_id: UUID

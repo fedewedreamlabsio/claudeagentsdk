@@ -16,6 +16,11 @@ vi.mock('../../api/client.js', () => ({
     ] }),
     upsertMcpSecret: vi.fn().mockResolvedValue({ data: {} }),
     deleteMcpSecret: vi.fn().mockResolvedValue({}),
+    listMarketplaceSkills: vi.fn().mockResolvedValue({ data: [
+      { id: 'skill-1', plugin_name: 'shared-plugin', display_name: 'shared-plugin', description: 'Shared demo', version: '0.1.0', owner_id: 'user-1' },
+    ] }),
+    publishMarketplaceSkill: vi.fn().mockResolvedValue({ data: {} }),
+    importMarketplaceSkill: vi.fn().mockResolvedValue({ data: {} }),
   },
 }));
 
@@ -47,6 +52,7 @@ describe('WorkspacePluginsPanel', () => {
     expect(screen.getByText(/Demo plugin/i)).toBeInTheDocument();
     expect(await screen.findByText('MCP Servers')).toBeInTheDocument();
     expect(screen.getByText('https://api.example')).toBeInTheDocument();
+    expect(await screen.findByText('Marketplace')).toBeInTheDocument();
   });
 
   it('submits MCP server form', async () => {
@@ -71,6 +77,27 @@ describe('WorkspacePluginsPanel', () => {
         },
         mode: 'merge',
       });
+    });
+  });
+
+  it('imports a marketplace skill and publishes installed skills', async () => {
+    renderWithClient(<WorkspacePluginsPanel workspaceId="workspace-1" />);
+
+    const shareButton = await screen.findByRole('button', { name: /share/i });
+    fireEvent.click(shareButton);
+
+    await waitFor(() => {
+      expect(api.publishMarketplaceSkill).toHaveBeenCalledWith({
+        workspaceId: 'workspace-1',
+        pluginName: 'demo-plugin',
+      });
+    });
+
+    const importButton = await screen.findByRole('button', { name: /import/i });
+    fireEvent.click(importButton);
+
+    await waitFor(() => {
+      expect(api.importMarketplaceSkill).toHaveBeenCalledWith('skill-1', 'workspace-1');
     });
   });
 });

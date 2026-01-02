@@ -3,7 +3,7 @@ from enum import Enum
 from typing import List, Optional
 from uuid import UUID, uuid4
 
-from sqlalchemy import JSON, Column
+from sqlalchemy import JSON, Column, LargeBinary
 from sqlmodel import Field, Relationship, SQLModel
 
 
@@ -190,3 +190,16 @@ class RunEvent(TimestampMixin, table=True):
     payload: Optional[dict] = Field(default=None, sa_column=Column(JSON))
 
     run: Optional[AgentRun] = Relationship(back_populates="events")
+
+
+class MarketplaceSkill(TimestampMixin, table=True):
+    __tablename__ = "marketplace_skills"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    plugin_name: str = Field(max_length=200, index=True)
+    display_name: str = Field(max_length=200)
+    description: Optional[str] = Field(default=None, max_length=1000)
+    version: Optional[str] = Field(default=None, max_length=50)
+    manifest: Optional[dict] = Field(default=None, sa_column=Column(JSON))
+    owner_id: UUID = Field(foreign_key="users.id", index=True)
+    archive: bytes = Field(sa_column=Column(LargeBinary))

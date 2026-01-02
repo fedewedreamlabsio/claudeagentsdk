@@ -84,6 +84,18 @@ export const api = {
   upsertMcpSecret: (payload) => client.post('/api/mcp-secrets', payload),
   deleteMcpSecret: (secretId) => client.delete(`/api/mcp-secrets/${secretId}`),
 
+  // Marketplace
+  listMarketplaceSkills: () => client.get('/api/marketplace/skills'),
+  publishMarketplaceSkill: ({ workspaceId, pluginName }) =>
+    client.post('/api/marketplace/skills/publish', {
+      workspace_id: workspaceId,
+      plugin_name: pluginName,
+    }),
+  importMarketplaceSkill: (skillId, workspaceId) =>
+    client.post(`/api/marketplace/skills/${skillId}/import`, {
+      workspace_id: workspaceId,
+    }),
+
   // Workspace MCP Config
   getMcpConfig: (workspaceId) => client.get(`/api/workspaces/${workspaceId}/mcp`),
   upsertMcpConfig: (workspaceId, payload) => client.post(`/api/workspaces/${workspaceId}/mcp`, payload),
