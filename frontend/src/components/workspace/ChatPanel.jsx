@@ -120,6 +120,9 @@ const ChatPanel = ({
   isProcessing,
   connectionStatus,
   onReconnect,
+  onLoadOlder = null,
+  hasMoreMessages = false,
+  isHistoryLoading = false,
   compact = false,
   runnerStatus = null,
   enableViewportSync = false,
@@ -207,6 +210,7 @@ const ChatPanel = ({
 
   // Show working placeholder if processing but no streaming message yet
   const showWorkingPlaceholder = isProcessing && !hasStreamingMessage;
+  const showLoadOlder = Boolean(onLoadOlder) && hasMoreMessages;
 
   return (
     <div className={clsx(
@@ -254,6 +258,22 @@ const ChatPanel = ({
           </div>
         ) : (
           <>
+            {showLoadOlder && (
+              <div className={clsx('flex justify-center', compact ? 'pb-2' : 'pb-4')}>
+                <button
+                  type="button"
+                  onClick={onLoadOlder}
+                  disabled={isHistoryLoading}
+                  className={clsx(
+                    'rounded-full border border-white/10 bg-white/5 text-xs font-medium text-white/70 transition-colors hover:bg-white/10',
+                    isHistoryLoading && 'cursor-not-allowed opacity-60',
+                    compact ? 'px-3 py-1.5' : 'px-4 py-2'
+                  )}
+                >
+                  {isHistoryLoading ? 'Loading...' : 'Load older'}
+                </button>
+              </div>
+            )}
             {messages.map((message) => <MessageBubble key={message.id} message={message} compact={compact} />)}
             {showWorkingPlaceholder && (
               <div className="flex w-full items-start justify-start animate-fade-in">

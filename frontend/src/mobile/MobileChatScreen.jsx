@@ -24,9 +24,12 @@ const MobileChatInner = ({ workspaceId, workspaceName, userApiKey, loadingUserAp
 
   const {
     messages,
+    hasMoreMessages,
+    isHistoryLoading,
     connectionStatus,
     isProcessing,
     sendMessage,
+    loadOlderMessages,
     reconnect,
     runnerStatus,
   } = useWorkspaceSession({
@@ -35,6 +38,8 @@ const MobileChatInner = ({ workspaceId, workspaceName, userApiKey, loadingUserAp
     requireUserApiKey: true,
     userHasKey: Boolean(userApiKey),
     userKeyStatusReady: !loadingUserApiKey,
+    messageLimit: 50,
+    messageLimitStep: 50,
   });
 
   const canSend = useMemo(() => {
@@ -151,6 +156,9 @@ const MobileChatInner = ({ workspaceId, workspaceName, userApiKey, loadingUserAp
           connectionStatus={connectionStatus}
           onReconnect={reconnect}
           runnerStatus={runnerStatus}
+          onLoadOlder={loadOlderMessages}
+          hasMoreMessages={hasMoreMessages}
+          isHistoryLoading={isHistoryLoading}
           compact
           enableViewportSync
         />

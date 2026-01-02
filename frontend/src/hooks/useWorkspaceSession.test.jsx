@@ -128,7 +128,11 @@ describe('useWorkspaceSession', () => {
     });
 
     await waitFor(() => {
-      expect(apiMocks.getSessionDetail).toHaveBeenNthCalledWith(2, 'session-2');
+      expect(apiMocks.getSessionDetail).toHaveBeenNthCalledWith(
+        2,
+        'session-2',
+        expect.any(Object),
+      );
     });
 
     act(() => {
@@ -136,8 +140,8 @@ describe('useWorkspaceSession', () => {
       expect(ok).toBe(true);
     });
 
-    expect(apiMocks.getSessionDetail).toHaveBeenCalledWith('session-1');
-    expect(apiMocks.getSessionDetail).toHaveBeenCalledWith('session-2');
+    expect(apiMocks.getSessionDetail).toHaveBeenCalledWith('session-1', expect.any(Object));
+    expect(apiMocks.getSessionDetail).toHaveBeenCalledWith('session-2', expect.any(Object));
     expect(socket.sent.pop()).toContain('Hello world');
     expect(useWorkspaceSessionStore.getState().getSessionId('workspace-1')).toBe('session-2');
   });

@@ -24,34 +24,53 @@ const convertToolEvent = (event) => ({
 });
 
 const TOOL_EVENT_CAP = 20;
+const DEFAULT_MESSAGE_LIMIT = 50;
+
+const sanitizeLimit = (value, fallback) => {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
+  return Math.floor(parsed);
+};
 
 const normalizeOptions = (input) => {
+  const base = {
+    workspaceId: null,
+    sessionId: null,
+    requireUserApiKey: false,
+    userHasKey: false,
+    userKeyStatusReady: true,
+    messageLimit: DEFAULT_MESSAGE_LIMIT,
+    messageLimitStep: DEFAULT_MESSAGE_LIMIT,
+  };
+
   if (!input) {
-    return {
-      workspaceId: null,
-      sessionId: null,
-      requireUserApiKey: false,
-      userHasKey: false,
-      userKeyStatusReady: true,
-    };
+    return base;
   }
 
   if (typeof input === 'string') {
     return {
-      workspaceId: null,
+      ...base,
       sessionId: input,
-      requireUserApiKey: false,
-      userHasKey: false,
-      userKeyStatusReady: true,
     };
   }
 
+  const messageLimit = sanitizeLimit(
+    input.messageLimit,
+    base.messageLimit,
+  );
+  const messageLimitStep = sanitizeLimit(
+    input.messageLimitStep,
+    messageLimit,
+  );
+
   return {
-    workspaceId: input.workspaceId ?? null,
-    sessionId: input.sessionId ?? null,
-    requireUserApiKey: input.requireUserApiKey ?? false,
-    userHasKey: input.userHasKey ?? false,
-    userKeyStatusReady: input.userKeyStatusReady ?? true,
+    workspaceId: input.workspaceId ?? base.workspaceId,
+    sessionId: input.sessionId ?? base.sessionId,
+    requireUserApiKey: input.requireUserApiKey ?? base.requireUserApiKey,
+    userHasKey: input.userHasKey ?? base.userHasKey,
+    userKeyStatusReady: input.userKeyStatusReady ?? base.userKeyStatusReady,
+    messageLimit,
+    messageLimitStep,
   };
 };
 
@@ -62,6 +81,8 @@ export const useWorkspaceSession = (options) => {
     requireUserApiKey,
     userHasKey,
     userKeyStatusReady,
+    messageLimit: initialMessageLimit,
+    messageLimitStep,
   } = normalizeOptions(options);
 
   const { getToken, isSignedIn } = useAuth();
@@ -79,16 +100,21 @@ export const useWorkspaceSession = (options) => {
   const [connectionStatus, setConnectionStatus] = useState('idle');
   const [isProcessing, setIsProcessing] = useState(false);
   const [totalCostUsd, setTotalCostUsd] = useState(0);
+  const [messageLimit, setMessageLimit] = useState(initialMessageLimit);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
   const wsRef = useRef(null);
   const connectRef = useRef(null);
   const reconnectTimerRef = useRef(null);
   const retryCountRef = useRef(0);
   const resumeSessionIdRef = useRef(resumeSessionId);
   const workspaceIdRef = useRef(workspaceId);
-  const lastFetchedSessionIdRef = useRef(null);
+  const lastFetchedKeyRef = useRef(null);
   const warnedWorkspaceRef = useRef(null);
   const pendingTextRef = useRef('');
   const flushTimerRef = useRef(null);
+  const messageLimitRef = useRef(initialMessageLimit);
+  const messageLimitStepRef = useRef(messageLimitStep);
 
   const clearReconnectTimer = () => {
     if (reconnectTimerRef.current) {
@@ -113,8 +139,22 @@ export const useWorkspaceSession = (options) => {
   }, [resumeSessionId]);
 
   useEffect(() => {
+    messageLimitRef.current = messageLimit;
+  }, [messageLimit]);
+
+  useEffect(() => {
+    messageLimitStepRef.current = messageLimitStep;
+  }, [messageLimitStep]);
+
+  useEffect(() => {
     workspaceIdRef.current = workspaceId;
   }, [workspaceId]);
+
+  useEffect(() => {
+    setMessageLimit(initialMessageLimit);
+    messageLimitRef.current = initialMessageLimit;
+    setHasMoreMessages(false);
+  }, [workspaceId, initialMessageLimit]);
 
   useEffect(() => {
     if (resumeSessionId !== currentSessionId) {
@@ -129,7 +169,9 @@ export const useWorkspaceSession = (options) => {
       setTotalCostUsd(0);
       setIsProcessing(false);
       setConnectionStatus('idle');
-      lastFetchedSessionIdRef.current = null;
+      setHasMoreMessages(false);
+      setIsHistoryLoading(false);
+      lastFetchedKeyRef.current = null;
       warnedWorkspaceRef.current = null;
       pendingTextRef.current = '';
       if (flushTimerRef.current) {
@@ -145,7 +187,9 @@ export const useWorkspaceSession = (options) => {
       setToolEvents([]);
       setTotalCostUsd(0);
       setIsProcessing(false);
-      lastFetchedSessionIdRef.current = null;
+      setHasMoreMessages(false);
+      setIsHistoryLoading(false);
+      lastFetchedKeyRef.current = null;
       pendingTextRef.current = '';
       if (flushTimerRef.current) {
         window.clearTimeout(flushTimerRef.current);
@@ -153,6 +197,16 @@ export const useWorkspaceSession = (options) => {
       }
     }
   }, [currentSessionId]);
+
+  const applyMessageCap = useCallback((nextMessages) => {
+    const limit = messageLimitRef.current;
+    if (!limit || nextMessages.length <= limit) return nextMessages;
+    return nextMessages.slice(-limit);
+  }, []);
+
+  const pushMessage = useCallback((message) => {
+    setMessages((prev) => applyMessageCap([...prev, message]));
+  }, [applyMessageCap]);
 
   const flushPendingText = useCallback(() => {
     if (flushTimerRef.current) {
@@ -164,7 +218,7 @@ export const useWorkspaceSession = (options) => {
     pendingTextRef.current = '';
     setMessages((prev) => {
       if (!prev.length || prev[prev.length - 1].role !== 'assistant' || !prev[prev.length - 1].streaming) {
-        return [
+        return applyMessageCap([
           ...prev,
           {
             id: `assistant-stream-${Date.now()}`,
@@ -173,16 +227,16 @@ export const useWorkspaceSession = (options) => {
             createdAt: new Date().toISOString(),
             streaming: true,
           },
-        ];
+        ]);
       }
       const updated = [...prev];
       updated[updated.length - 1] = {
         ...updated[updated.length - 1],
         content: `${updated[updated.length - 1].content}${pending}`,
       };
-      return updated;
+      return applyMessageCap(updated);
     });
-  }, []);
+  }, [applyMessageCap]);
 
   const scheduleFlush = useCallback(() => {
     if (flushTimerRef.current) return;
@@ -220,42 +274,46 @@ export const useWorkspaceSession = (options) => {
       setIsProcessing(false);
       if (warnedWorkspaceRef.current !== workspaceId) {
         warnedWorkspaceRef.current = workspaceId;
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `system-byok-${Date.now()}`,
-            role: 'system',
-            content: 'Add your Anthropic API key in the sidebar settings before starting this workspace.',
-            createdAt: new Date().toISOString(),
-            streaming: false,
-          },
-        ]);
+        pushMessage({
+          id: `system-byok-${Date.now()}`,
+          role: 'system',
+          content: 'Add your Anthropic API key in the sidebar settings before starting this workspace.',
+          createdAt: new Date().toISOString(),
+          streaming: false,
+        });
       }
     } else if (warnedWorkspaceRef.current === workspaceId) {
       warnedWorkspaceRef.current = null;
     }
-  }, [workspaceId, requireUserApiKey, userHasKey, userKeyStatusReady]);
+  }, [workspaceId, requireUserApiKey, userHasKey, userKeyStatusReady, pushMessage]);
 
   useEffect(() => {
     if (!isSignedIn || !currentSessionId) {
       return undefined;
     }
 
-    if (lastFetchedSessionIdRef.current === currentSessionId) {
+    const fetchKey = `${currentSessionId}:${messageLimit}`;
+    if (lastFetchedKeyRef.current === fetchKey) {
       return undefined;
     }
 
-    lastFetchedSessionIdRef.current = currentSessionId;
+    lastFetchedKeyRef.current = fetchKey;
 
     let cancelled = false;
+    setIsHistoryLoading(true);
     setConnectionStatus((status) => (status === 'connected' || status === 'streaming' ? status : 'loading'));
 
     api
-      .getSessionDetail(currentSessionId)
+      .getSessionDetail(currentSessionId, {
+        message_limit: messageLimit,
+        tool_limit: TOOL_EVENT_CAP,
+      })
       .then(({ data }) => {
         if (cancelled) return;
-        setMessages(data.messages.map(convertMessage));
+        const nextMessages = data.messages.map(convertMessage);
+        setMessages(applyMessageCap(nextMessages));
         setToolEvents(data.tool_events.map(convertToolEvent).slice(-TOOL_EVENT_CAP));
+        setHasMoreMessages(nextMessages.length >= messageLimit);
         setTotalCostUsd(data.total_cost_usd || 0);
         setConnectionStatus((status) => (status === 'streaming' ? status : 'ready'));
       })
@@ -266,12 +324,27 @@ export const useWorkspaceSession = (options) => {
         if (statusCode === 404 && workspaceIdRef.current) {
           clearPersistedSessionId(workspaceIdRef.current);
         }
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setIsHistoryLoading(false);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [currentSessionId, isSignedIn, clearPersistedSessionId]);
+  }, [
+    currentSessionId,
+    isSignedIn,
+    messageLimit,
+    applyMessageCap,
+    clearPersistedSessionId,
+  ]);
+
+  const loadOlderMessages = useCallback(() => {
+    if (isHistoryLoading || !hasMoreMessages) return;
+    setMessageLimit((prev) => prev + messageLimitStepRef.current);
+  }, [isHistoryLoading, hasMoreMessages]);
 
   useEffect(() => {
     const awaitingKey = requireUserApiKey && (!userKeyStatusReady || !userHasKey);
@@ -402,10 +475,12 @@ export const useWorkspaceSession = (options) => {
                 setConnectionStatus('connected');
                 setTotalCostUsd(data.cost_usd || 0);
                 setMessages((prev) =>
-                  prev.map((message, index) =>
-                    index === prev.length - 1 && message.role === 'assistant'
-                      ? { ...message, streaming: false }
-                      : message,
+                  applyMessageCap(
+                    prev.map((message, index) =>
+                      index === prev.length - 1 && message.role === 'assistant'
+                        ? { ...message, streaming: false }
+                        : message,
+                    ),
                   ),
                 );
                 setToolEvents((prev) =>
@@ -422,16 +497,13 @@ export const useWorkspaceSession = (options) => {
               case 'error':
                 setIsProcessing(false);
                 setConnectionStatus('error');
-                setMessages((prev) => [
-                  ...prev,
-                  {
-                    id: `error-${Date.now()}`,
-                    role: 'system',
-                    content: data.message || 'Unknown error occurred.',
-                    createdAt: new Date().toISOString(),
-                    streaming: false,
-                  },
-                ]);
+                pushMessage({
+                  id: `error-${Date.now()}`,
+                  role: 'system',
+                  content: data.message || 'Unknown error occurred.',
+                  createdAt: new Date().toISOString(),
+                  streaming: false,
+                });
                 scheduleReconnect();
                 break;
               default:
@@ -490,16 +562,13 @@ export const useWorkspaceSession = (options) => {
     if (!trimmed) return false;
 
     if (requireUserApiKey && (!userHasKey || !userKeyStatusReady)) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `error-${Date.now()}`,
-          role: 'system',
-          content: 'Add your Anthropic API key before sending messages.',
-          createdAt: new Date().toISOString(),
-          streaming: false,
-        },
-      ]);
+      pushMessage({
+        id: `error-${Date.now()}`,
+        role: 'system',
+        content: 'Add your Anthropic API key before sending messages.',
+        createdAt: new Date().toISOString(),
+        streaming: false,
+      });
       return false;
     }
 
@@ -507,31 +576,25 @@ export const useWorkspaceSession = (options) => {
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       setConnectionStatus('disconnected');
       setIsProcessing(false);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `error-${Date.now()}`,
-          role: 'system',
-          content:
-            'Connection was lost. Attempting to reconnect. Use the Reconnect button or try again shortly.',
-          createdAt: new Date().toISOString(),
-          streaming: false,
-        },
-      ]);
+      pushMessage({
+        id: `error-${Date.now()}`,
+        role: 'system',
+        content:
+          'Connection was lost. Attempting to reconnect. Use the Reconnect button or try again shortly.',
+        createdAt: new Date().toISOString(),
+        streaming: false,
+      });
       scheduleReconnect();
       return false;
     }
 
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `user-${Date.now()}`,
-        role: 'user',
-        content: trimmed,
-        createdAt: new Date().toISOString(),
-        streaming: false,
-      },
-    ]);
+    pushMessage({
+      id: `user-${Date.now()}`,
+      role: 'user',
+      content: trimmed,
+      createdAt: new Date().toISOString(),
+      streaming: false,
+    });
 
     pendingTextRef.current = '';
     if (flushTimerRef.current) {
@@ -548,10 +611,13 @@ export const useWorkspaceSession = (options) => {
     sessionId: currentSessionId,
     messages,
     toolEvents,
+    hasMoreMessages,
+    isHistoryLoading,
     connectionStatus,
     isProcessing,
     totalCostUsd,
     sendMessage,
+    loadOlderMessages,
     reconnect: () => {
       retryCountRef.current = 0;
       clearReconnectTimer();

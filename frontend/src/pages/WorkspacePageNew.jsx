@@ -293,10 +293,13 @@ const WorkspacePageNew = () => {
   const {
     messages,
     toolEvents,
+    hasMoreMessages,
+    isHistoryLoading,
     connectionStatus,
     isProcessing,
     totalCostUsd,
     sendMessage,
+    loadOlderMessages,
     reconnect,
     runnerStatus,
   } = useWorkspaceSession({
@@ -305,6 +308,8 @@ const WorkspacePageNew = () => {
     requireUserApiKey: true,
     userHasKey: Boolean(userApiKey),
     userKeyStatusReady: !loadingUserApiKey,
+    messageLimit: 50,
+    messageLimitStep: 50,
   });
 
   const handleSelectWorkspace = (workspaceId) => {
@@ -509,6 +514,9 @@ const WorkspacePageNew = () => {
                   connectionStatus={connectionStatus}
                   onReconnect={reconnect}
                   runnerStatus={runnerStatus}
+                  onLoadOlder={loadOlderMessages}
+                  hasMoreMessages={hasMoreMessages}
+                  isHistoryLoading={isHistoryLoading}
                 />
               </div>
 

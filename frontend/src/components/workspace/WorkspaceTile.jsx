@@ -56,10 +56,13 @@ const WorkspaceTile = ({
 
   const {
     messages,
+    hasMoreMessages,
+    isHistoryLoading,
     connectionStatus,
     isProcessing,
     totalCostUsd,
     sendMessage,
+    loadOlderMessages,
     reconnect,
     runnerStatus,
   } = useWorkspaceSession(
@@ -70,6 +73,8 @@ const WorkspaceTile = ({
           requireUserApiKey: true,
           userHasKey,
           userKeyStatusReady,
+          messageLimit: 30,
+          messageLimitStep: 30,
         }
       : null,
   );
@@ -146,6 +151,9 @@ const WorkspaceTile = ({
                 connectionStatus={connectionStatus}
                 onReconnect={reconnect}
                 runnerStatus={runnerStatus}
+                onLoadOlder={loadOlderMessages}
+                hasMoreMessages={hasMoreMessages}
+                isHistoryLoading={isHistoryLoading}
                 compact
               />
             </div>

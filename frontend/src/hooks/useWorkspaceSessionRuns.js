@@ -26,34 +26,53 @@ const convertToolEvent = (event) => ({
 });
 
 const TOOL_EVENT_CAP = 20;
+const DEFAULT_MESSAGE_LIMIT = 50;
+
+const sanitizeLimit = (value, fallback) => {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
+  return Math.floor(parsed);
+};
 
 const normalizeOptions = (input) => {
+  const base = {
+    workspaceId: null,
+    sessionId: null,
+    requireUserApiKey: false,
+    userHasKey: false,
+    userKeyStatusReady: true,
+    messageLimit: DEFAULT_MESSAGE_LIMIT,
+    messageLimitStep: DEFAULT_MESSAGE_LIMIT,
+  };
+
   if (!input) {
-    return {
-      workspaceId: null,
-      sessionId: null,
-      requireUserApiKey: false,
-      userHasKey: false,
-      userKeyStatusReady: true,
-    };
+    return base;
   }
 
   if (typeof input === 'string') {
     return {
-      workspaceId: null,
+      ...base,
       sessionId: input,
-      requireUserApiKey: false,
-      userHasKey: false,
-      userKeyStatusReady: true,
     };
   }
 
+  const messageLimit = sanitizeLimit(
+    input.messageLimit,
+    base.messageLimit,
+  );
+  const messageLimitStep = sanitizeLimit(
+    input.messageLimitStep,
+    messageLimit,
+  );
+
   return {
-    workspaceId: input.workspaceId ?? null,
-    sessionId: input.sessionId ?? null,
-    requireUserApiKey: input.requireUserApiKey ?? false,
-    userHasKey: input.userHasKey ?? false,
-    userKeyStatusReady: input.userKeyStatusReady ?? true,
+    workspaceId: input.workspaceId ?? base.workspaceId,
+    sessionId: input.sessionId ?? base.sessionId,
+    requireUserApiKey: input.requireUserApiKey ?? base.requireUserApiKey,
+    userHasKey: input.userHasKey ?? base.userHasKey,
+    userKeyStatusReady: input.userKeyStatusReady ?? base.userKeyStatusReady,
+    messageLimit,
+    messageLimitStep,
   };
 };
 
@@ -122,6 +141,8 @@ export const useWorkspaceSession = (options) => {
     requireUserApiKey,
     userHasKey,
     userKeyStatusReady,
+    messageLimit: initialMessageLimit,
+    messageLimitStep,
   } = normalizeOptions(options);
 
   const { getToken, isSignedIn } = useAuth();
@@ -140,20 +161,39 @@ export const useWorkspaceSession = (options) => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [totalCostUsd, setTotalCostUsd] = useState(0);
   const [runnerStatus, setRunnerStatus] = useState(null);
+  const [messageLimit, setMessageLimit] = useState(initialMessageLimit);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
   const pendingTextRef = useRef('');
   const flushTimerRef = useRef(null);
+  const messageLimitRef = useRef(initialMessageLimit);
+  const messageLimitStepRef = useRef(messageLimitStep);
 
   const resumeSessionIdRef = useRef(resumeSessionId);
   const workspaceIdRef = useRef(workspaceId);
-  const lastFetchedSessionIdRef = useRef(null);
+  const lastFetchedKeyRef = useRef(null);
 
   useEffect(() => {
     resumeSessionIdRef.current = resumeSessionId;
   }, [resumeSessionId]);
 
   useEffect(() => {
+    messageLimitRef.current = messageLimit;
+  }, [messageLimit]);
+
+  useEffect(() => {
+    messageLimitStepRef.current = messageLimitStep;
+  }, [messageLimitStep]);
+
+  useEffect(() => {
     workspaceIdRef.current = workspaceId;
   }, [workspaceId]);
+
+  useEffect(() => {
+    setMessageLimit(initialMessageLimit);
+    messageLimitRef.current = initialMessageLimit;
+    setHasMoreMessages(false);
+  }, [workspaceId, initialMessageLimit]);
 
   useEffect(() => {
     if (resumeSessionId !== currentSessionId) {
@@ -169,7 +209,9 @@ export const useWorkspaceSession = (options) => {
       setIsProcessing(false);
       setConnectionStatus('idle');
       setRunnerStatus(null);
-      lastFetchedSessionIdRef.current = null;
+      setHasMoreMessages(false);
+      setIsHistoryLoading(false);
+      lastFetchedKeyRef.current = null;
       pendingTextRef.current = '';
       if (flushTimerRef.current) {
         window.clearTimeout(flushTimerRef.current);
@@ -185,7 +227,9 @@ export const useWorkspaceSession = (options) => {
       setTotalCostUsd(0);
       setIsProcessing(false);
       setRunnerStatus(null);
-      lastFetchedSessionIdRef.current = null;
+      setHasMoreMessages(false);
+      setIsHistoryLoading(false);
+      lastFetchedKeyRef.current = null;
       pendingTextRef.current = '';
       if (flushTimerRef.current) {
         window.clearTimeout(flushTimerRef.current);
@@ -193,6 +237,16 @@ export const useWorkspaceSession = (options) => {
       }
     }
   }, [currentSessionId]);
+
+  const applyMessageCap = useCallback((nextMessages) => {
+    const limit = messageLimitRef.current;
+    if (!limit || nextMessages.length <= limit) return nextMessages;
+    return nextMessages.slice(-limit);
+  }, []);
+
+  const pushMessage = useCallback((message) => {
+    setMessages((prev) => applyMessageCap([...prev, message]));
+  }, [applyMessageCap]);
 
   const flushPendingText = useCallback(() => {
     if (flushTimerRef.current) {
@@ -205,7 +259,7 @@ export const useWorkspaceSession = (options) => {
     setRunnerStatus(null);
     setMessages((prev) => {
       if (!prev.length || prev[prev.length - 1].role !== 'assistant' || !prev[prev.length - 1].streaming) {
-        return [
+        return applyMessageCap([
           ...prev,
           {
             id: `assistant-stream-${Date.now()}`,
@@ -214,16 +268,16 @@ export const useWorkspaceSession = (options) => {
             createdAt: new Date().toISOString(),
             streaming: true,
           },
-        ];
+        ]);
       }
       const updated = [...prev];
       updated[updated.length - 1] = {
         ...updated[updated.length - 1],
         content: `${updated[updated.length - 1].content}${pending}`,
       };
-      return updated;
+      return applyMessageCap(updated);
     });
-  }, []);
+  }, [applyMessageCap]);
 
   const scheduleFlush = useCallback(() => {
     if (flushTimerRef.current) return;
@@ -247,20 +301,27 @@ export const useWorkspaceSession = (options) => {
       return undefined;
     }
 
-    if (lastFetchedSessionIdRef.current === currentSessionId) {
+    const fetchKey = `${currentSessionId}:${messageLimit}`;
+    if (lastFetchedKeyRef.current === fetchKey) {
       return undefined;
     }
 
-    lastFetchedSessionIdRef.current = currentSessionId;
+    lastFetchedKeyRef.current = fetchKey;
     let cancelled = false;
+    setIsHistoryLoading(true);
     setConnectionStatus((status) => (status === 'streaming' ? status : 'loading'));
 
     api
-      .getSessionDetail(currentSessionId)
+      .getSessionDetail(currentSessionId, {
+        message_limit: messageLimit,
+        tool_limit: TOOL_EVENT_CAP,
+      })
       .then(({ data }) => {
         if (cancelled) return;
-        setMessages(data.messages.map(convertMessage));
+        const nextMessages = data.messages.map(convertMessage);
+        setMessages(applyMessageCap(nextMessages));
         setToolEvents(data.tool_events.map(convertToolEvent).slice(-TOOL_EVENT_CAP));
+        setHasMoreMessages(nextMessages.length >= messageLimit);
         setTotalCostUsd(data.total_cost_usd || 0);
         setConnectionStatus((status) => (status === 'streaming' ? status : 'ready'));
       })
@@ -271,41 +332,50 @@ export const useWorkspaceSession = (options) => {
         if (statusCode === 404 && workspaceIdRef.current) {
           clearPersistedSessionId(workspaceIdRef.current);
         }
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setIsHistoryLoading(false);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [currentSessionId, isSignedIn, clearPersistedSessionId]);
+  }, [
+    currentSessionId,
+    isSignedIn,
+    messageLimit,
+    applyMessageCap,
+    clearPersistedSessionId,
+  ]);
+
+  const loadOlderMessages = useCallback(() => {
+    if (isHistoryLoading || !hasMoreMessages) return;
+    setMessageLimit((prev) => prev + messageLimitStepRef.current);
+  }, [isHistoryLoading, hasMoreMessages]);
 
   const sendMessage = (content) => {
     const trimmed = content.trim();
     if (!trimmed) return false;
 
     if (requireUserApiKey && (!userHasKey || !userKeyStatusReady)) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `error-${Date.now()}`,
-          role: 'system',
-          content: 'Add your Anthropic API key before sending messages.',
-          createdAt: new Date().toISOString(),
-          streaming: false,
-        },
-      ]);
+      pushMessage({
+        id: `error-${Date.now()}`,
+        role: 'system',
+        content: 'Add your Anthropic API key before sending messages.',
+        createdAt: new Date().toISOString(),
+        streaming: false,
+      });
       return false;
     }
 
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `user-${Date.now()}`,
-        role: 'user',
-        content: trimmed,
-        createdAt: new Date().toISOString(),
-        streaming: false,
-      },
-    ]);
+    pushMessage({
+      id: `user-${Date.now()}`,
+      role: 'user',
+      content: trimmed,
+      createdAt: new Date().toISOString(),
+      streaming: false,
+    });
 
     setIsProcessing(true);
     setConnectionStatus('streaming');
@@ -406,10 +476,12 @@ export const useWorkspaceSession = (options) => {
                 setIsProcessing(false);
                 setConnectionStatus(statusValue === 'completed' ? 'connected' : 'error');
                 setMessages((prev) =>
-                  prev.map((message, index) =>
-                    index === prev.length - 1 && message.role === 'assistant'
-                      ? { ...message, streaming: false }
-                      : message,
+                  applyMessageCap(
+                    prev.map((message, index) =>
+                      index === prev.length - 1 && message.role === 'assistant'
+                        ? { ...message, streaming: false }
+                        : message,
+                    ),
                   ),
                 );
               }
@@ -420,16 +492,13 @@ export const useWorkspaceSession = (options) => {
               setRunnerStatus(null);
               setIsProcessing(false);
               setConnectionStatus('error');
-              setMessages((prev) => [
-                ...prev,
-                {
-                  id: `error-${Date.now()}`,
-                  role: 'system',
-                  content: payload.message || 'Runner failed.',
-                  createdAt: new Date().toISOString(),
-                  streaming: false,
-                },
-              ]);
+              pushMessage({
+                id: `error-${Date.now()}`,
+                role: 'system',
+                content: payload.message || 'Runner failed.',
+                createdAt: new Date().toISOString(),
+                streaming: false,
+              });
             }
           },
         });
@@ -443,16 +512,13 @@ export const useWorkspaceSession = (options) => {
       } catch (error) {
         setIsProcessing(false);
         setConnectionStatus('error');
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `error-${Date.now()}`,
-            role: 'system',
-            content: error?.message || 'Unknown error occurred.',
-            createdAt: new Date().toISOString(),
-            streaming: false,
-          },
-        ]);
+        pushMessage({
+          id: `error-${Date.now()}`,
+          role: 'system',
+          content: error?.message || 'Unknown error occurred.',
+          createdAt: new Date().toISOString(),
+          streaming: false,
+        });
       }
     })();
 
@@ -463,10 +529,13 @@ export const useWorkspaceSession = (options) => {
     sessionId: currentSessionId,
     messages,
     toolEvents,
+    hasMoreMessages,
+    isHistoryLoading,
     connectionStatus,
     isProcessing,
     totalCostUsd,
     sendMessage,
+    loadOlderMessages,
     reconnect: () => {
       if (typeof window !== 'undefined' && window.location) {
         window.location.reload();

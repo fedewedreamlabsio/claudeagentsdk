@@ -94,7 +94,8 @@ export const api = {
     params: workspaceId ? { workspace_id: workspaceId } : undefined,
   }),
   createSession: (payload) => client.post('/api/sessions', payload),
-  getSessionDetail: (sessionId) => client.get(`/api/sessions/${sessionId}`),
+  getSessionDetail: (sessionId, params) =>
+    client.get(`/api/sessions/${sessionId}`, { params }),
 
   // Runs (snapshot + runner execution)
   createRun: (payload) => client.post('/api/runs/', payload),
