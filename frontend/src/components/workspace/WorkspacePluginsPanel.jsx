@@ -14,10 +14,67 @@ const slugifySecretName = (value) => {
   return trimmed;
 };
 
+const MCP_SECRET_URL_TOKEN = /\$\{secret:[^}]+\}|<[^>]+>|\{[^}]+\}/i;
+const MCP_QUERY_SECRET_KEYS = [
+  'tavilyapikey',
+  'apikey',
+  'api_key',
+  'token',
+  'access_token',
+  'key',
+  'secret',
+  'auth',
+];
+
+const slugifyMcpServerName = (value) => {
+  const slug = value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+  const trimmed = slug.length > 80 ? slug.slice(0, 80).replace(/-$/g, '') : slug;
+  return trimmed;
+};
+
+const applySecretToUrl = (rawUrl, placeholder) => {
+  const trimmed = rawUrl.trim();
+  if (!placeholder) {
+    return { url: trimmed, usedInUrl: false };
+  }
+
+  if (MCP_SECRET_URL_TOKEN.test(trimmed)) {
+    return {
+      url: trimmed.replace(MCP_SECRET_URL_TOKEN, placeholder),
+      usedInUrl: true,
+    };
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    const params = Array.from(parsed.searchParams.keys());
+    let match = params.find((param) =>
+      MCP_QUERY_SECRET_KEYS.includes(param.toLowerCase()),
+    );
+    if (!match && params.length === 1) {
+      [match] = params;
+    }
+    if (match) {
+      parsed.searchParams.set(match, placeholder);
+      return { url: parsed.toString(), usedInUrl: true };
+    }
+  } catch {
+    // Ignore invalid URL formatting; keep as-is.
+  }
+
+  return { url: trimmed, usedInUrl: false };
+};
+
 const WorkspacePluginsPanel = ({ workspaceId }) => {
   const [isDragging, setIsDragging] = useState(false);
-  const [mcpSnippet, setMcpSnippet] = useState('');
-  const [mcpMode, setMcpMode] = useState('merge');
+  const [mcpServerName, setMcpServerName] = useState('');
+  const [mcpServerUrl, setMcpServerUrl] = useState('');
+  const [mcpServerSecret, setMcpServerSecret] = useState('');
   const [mcpError, setMcpError] = useState(null);
   const [secretName, setSecretName] = useState('');
   const [secretValue, setSecretValue] = useState('');
@@ -29,6 +86,17 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
 
   const secretSlug = useMemo(() => slugifySecretName(secretName), [secretName]);
   const secretPlaceholder = secretSlug ? `\${secret:${secretSlug}}` : '';
+  const mcpServerSlug = useMemo(
+    () => slugifyMcpServerName(mcpServerName),
+    [mcpServerName],
+  );
+  const mcpSecretSlug = useMemo(
+    () => slugifySecretName(mcpServerSecret),
+    [mcpServerSecret],
+  );
+  const mcpSecretPlaceholder = mcpSecretSlug
+    ? `\${secret:${mcpSecretSlug}}`
+    : '';
 
   const {
     data: plugins = [],
@@ -84,7 +152,9 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
     mutationFn: ({ entries, mode }) => api.upsertMcpConfig(workspaceId, { entries, mode }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['workspace-mcp', workspaceId] });
-      setMcpSnippet('');
+      setMcpServerName('');
+      setMcpServerUrl('');
+      setMcpServerSecret('');
       setMcpError(null);
     },
   });
@@ -165,20 +235,32 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
 
   const handleMcpSubmit = (event) => {
     event.preventDefault();
-    if (!mcpSnippet.trim()) {
-      setMcpError('Paste a JSON snippet before saving.');
+    const serverName = mcpServerSlug;
+    const serverUrl = mcpServerUrl.trim();
+    if (!serverName) {
+      setMcpError('Server name is required.');
       return;
     }
-    try {
-      const parsed = JSON.parse(mcpSnippet);
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new Error('MCP config must be a JSON object.');
-      }
-      setMcpError(null);
-      upsertMcpMutation.mutate({ entries: parsed, mode: mcpMode });
-    } catch (error) {
-      setMcpError(error.message || 'Invalid JSON.');
+    if (!serverUrl) {
+      setMcpError('Server URL is required.');
+      return;
     }
+
+    const { url, usedInUrl } = applySecretToUrl(serverUrl, mcpSecretPlaceholder);
+    const entry = { url };
+    if (mcpSecretSlug && !usedInUrl) {
+      entry.headers = { Authorization: `Bearer ${mcpSecretPlaceholder}` };
+    }
+
+    setMcpError(null);
+    upsertMcpMutation.mutate({ entries: { [serverName]: entry }, mode: 'merge' });
+  };
+
+  const handleRemoveMcp = (serverName) => {
+    const currentEntries = mcpConfig?.entries || {};
+    const nextEntries = { ...currentEntries };
+    delete nextEntries[serverName];
+    upsertMcpMutation.mutate({ entries: nextEntries, mode: 'replace' });
   };
 
   useEffect(() => {
@@ -424,7 +506,7 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
             <h3 className="text-sm font-semibold text-white/80">MCP Servers</h3>
           </div>
           <div className="divide-y divide-glass-border">
-            <div className="scrollbar-thin max-h-28 overflow-y-auto px-3 py-3 text-sm">
+            <div className="scrollbar-thin max-h-32 overflow-y-auto px-3 py-3 text-sm">
               {isMcpLoading ? (
                 <div className="text-white/50">Loading MCP config…</div>
               ) : mcpEntries.length === 0 ? (
@@ -433,60 +515,101 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
                 <ul className="space-y-2">
                   {mcpEntries.map(([name, config]) => (
                     <li key={name} className="rounded-lg bg-black/20 p-2">
-                      <div className="text-white/90">{name}</div>
-                      <div className="mt-0.5 truncate text-xs text-white/40">
-                        {config.url || config.command || 'Custom configuration'}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-white/90">{name}</div>
+                          <div className="mt-0.5 truncate text-xs text-white/40">
+                            {config.url || config.command || 'Custom configuration'}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveMcp(name)}
+                          disabled={upsertMcpMutation.isPending}
+                          className="rounded-md px-2 py-1 text-xs text-white/50 transition-colors hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-50"
+                        >
+                          Remove
+                        </button>
                       </div>
                     </li>
                   ))}
                 </ul>
               )}
             </div>
-            <div className="px-3 text-xs text-white/40">
-              Composio links are supported — paste the full URL. Auth headers are supported via secrets (for example <code className="rounded bg-white/5 px-1 font-mono text-white/60">${'{'}secret:postbridge-api-key{'}'}</code>). OAuth logins are not supported.
+            <div className="space-y-2 px-3 text-xs text-white/40">
+              <p>
+                Paste the MCP server URL and (optionally) attach a secret. If the
+                URL already includes a key, leave the secret blank.
+              </p>
+              <p>
+                If the provider gives a URL with <code className="rounded bg-white/5 px-1 font-mono text-white/60">&lt;your-api-key&gt;</code>
+                (for example Tavily), keep that placeholder and add your secret name —
+                we will replace it. OAuth logins are not supported.
+              </p>
             </div>
             <form className="space-y-3 px-3 py-3" onSubmit={handleMcpSubmit}>
-              <textarea
-                value={mcpSnippet}
-                onChange={(event) => setMcpSnippet(event.target.value)}
-                placeholder='{"composio": { "url": "https://backend.composio.dev/v3/mcp/..." }}'
-                className="h-24 w-full rounded-xl glass-subtle px-3 py-2 font-mono text-sm text-white/90 placeholder:text-white/30 transition-colors focus:bg-white/[0.06] focus:outline-none"
-                spellCheck={false}
-              />
-              <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-white/50">
-                <div className="flex items-center gap-3">
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="mcp-mode"
-                      value="merge"
-                      checked={mcpMode === 'merge'}
-                      onChange={() => setMcpMode('merge')}
-                      className="rounded border-white/20 bg-white/5 text-accent focus:ring-accent/40"
-                    />
-                    Merge
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="mcp-mode"
-                      value="replace"
-                      checked={mcpMode === 'replace'}
-                      onChange={() => setMcpMode('replace')}
-                      className="rounded border-white/20 bg-white/5 text-accent focus:ring-accent/40"
-                    />
-                    Replace
-                  </label>
-                </div>
+              <div className="space-y-1">
+                <label htmlFor="mcp-server-name" className="text-sm font-medium text-white/60">
+                  Server name
+                </label>
+                <input
+                  id="mcp-server-name"
+                  type="text"
+                  value={mcpServerName}
+                  onChange={(event) => setMcpServerName(event.target.value)}
+                  placeholder="tavily"
+                  className="w-full rounded-lg glass-subtle px-3 py-2 text-sm text-white/90 placeholder:text-white/30 transition-colors focus:bg-white/[0.06] focus:outline-none"
+                />
+                {mcpServerSlug && mcpServerSlug !== mcpServerName.trim() && (
+                  <p className="text-xs text-white/40">Saved as: {mcpServerSlug}</p>
+                )}
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="mcp-server-url" className="text-sm font-medium text-white/60">
+                  Server URL
+                </label>
+                <input
+                  id="mcp-server-url"
+                  type="url"
+                  value={mcpServerUrl}
+                  onChange={(event) => setMcpServerUrl(event.target.value)}
+                  placeholder="https://mcp.tavily.com/mcp/?tavilyApiKey=<your-api-key>"
+                  className="w-full rounded-lg glass-subtle px-3 py-2 text-sm text-white/90 placeholder:text-white/30 transition-colors focus:bg-white/[0.06] focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="mcp-server-secret" className="text-sm font-medium text-white/60">
+                  Secret name (optional)
+                </label>
+                <input
+                  id="mcp-server-secret"
+                  type="text"
+                  value={mcpServerSecret}
+                  onChange={(event) => setMcpServerSecret(event.target.value)}
+                  placeholder="tavily-api-key"
+                  list="mcp-secret-options"
+                  className="w-full rounded-lg glass-subtle px-3 py-2 text-sm text-white/90 placeholder:text-white/30 transition-colors focus:bg-white/[0.06] focus:outline-none"
+                />
+                <datalist id="mcp-secret-options">
+                  {secrets.map((secret) => (
+                    <option key={secret.id} value={secret.name} />
+                  ))}
+                </datalist>
+                {mcpSecretSlug && (
+                  <p className="text-xs text-white/40">
+                    Will reference <span className="font-mono text-white/70">{`\${secret:${mcpSecretSlug}}`}</span>.
+                    If no placeholder is found, we send it as an Authorization header.
+                  </p>
+                )}
+              </div>
+              {mcpError ? <p className="text-xs text-rose-400">{mcpError}</p> : null}
               <button
                 type="submit"
                 disabled={upsertMcpMutation.isPending}
-                className="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-white shadow-accent-glow transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60"
+                className="w-full rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white shadow-accent-glow transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {upsertMcpMutation.isPending ? 'Saving MCP…' : 'Save MCP'}
+                {upsertMcpMutation.isPending ? 'Saving MCP…' : 'Save MCP server'}
               </button>
-              </div>
-              {mcpError ? <p className="text-xs text-rose-400">{mcpError}</p> : null}
             </form>
           </div>
         </div>

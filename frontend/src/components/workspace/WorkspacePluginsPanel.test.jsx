@@ -11,7 +11,9 @@ vi.mock('../../api/client.js', () => ({
     deletePlugin: vi.fn().mockResolvedValue({}),
     getMcpConfig: vi.fn().mockResolvedValue({ data: { entries: { 'n8n-mcp': { url: 'https://api.example' } }, exists: true } }),
     upsertMcpConfig: vi.fn().mockResolvedValue({ data: {} }),
-    listMcpSecrets: vi.fn().mockResolvedValue({ data: [] }),
+    listMcpSecrets: vi.fn().mockResolvedValue({ data: [
+      { id: 'secret-1', name: 'tavily-api-key', placeholder: '${secret:tavily-api-key}', last_four: '1234' },
+    ] }),
     upsertMcpSecret: vi.fn().mockResolvedValue({ data: {} }),
     deleteMcpSecret: vi.fn().mockResolvedValue({}),
   },
@@ -47,17 +49,26 @@ describe('WorkspacePluginsPanel', () => {
     expect(screen.getByText('https://api.example')).toBeInTheDocument();
   });
 
-  it('submits MCP snippet', async () => {
+  it('submits MCP server form', async () => {
     renderWithClient(<WorkspacePluginsPanel workspaceId="workspace-1" />);
 
-    const textarea = await screen.findByPlaceholderText(/composio/i);
-    fireEvent.change(textarea, { target: { value: '{"demo-mcp": { "url": "https://demo" }}' } });
-    const submitButton = screen.getByRole('button', { name: /Save MCP/i });
+    const nameInput = await screen.findByLabelText(/server name/i);
+    const urlInput = screen.getByLabelText(/server url/i);
+    const secretInput = screen.getByLabelText(/secret name/i);
+    fireEvent.change(nameInput, { target: { value: 'Tavily Search' } });
+    fireEvent.change(urlInput, { target: { value: 'https://mcp.tavily.com/mcp/?tavilyApiKey=<your-api-key>' } });
+    fireEvent.change(secretInput, { target: { value: 'tavily-api-key' } });
+
+    const submitButton = screen.getByRole('button', { name: /save mcp server/i });
     fireEvent.click(submitButton);
 
     await waitFor(() => {
       expect(api.upsertMcpConfig).toHaveBeenCalledWith('workspace-1', {
-        entries: { 'demo-mcp': { url: 'https://demo' } },
+        entries: {
+          'tavily-search': {
+            url: 'https://mcp.tavily.com/mcp/?tavilyApiKey=${secret:tavily-api-key}',
+          },
+        },
         mode: 'merge',
       });
     });
