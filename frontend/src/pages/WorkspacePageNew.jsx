@@ -14,6 +14,7 @@ import TopBar from '../components/workspace/TopBar.jsx';
 import WorkspaceTile from '../components/workspace/WorkspaceTile.jsx';
 import WorkspaceSelector from '../components/workspace/WorkspaceSelector.jsx';
 import WorkspacePluginsPanel from '../components/workspace/WorkspacePluginsPanel.jsx';
+import WorkspacePersonalizationPanel from '../components/workspace/WorkspacePersonalizationPanel.jsx';
 import UserApiKeyPanel from '../components/settings/UserApiKeyPanel.jsx';
 
 const pickLatestSessionId = (sessions) => {
@@ -562,7 +563,7 @@ const WorkspacePageNew = () => {
             <aside
               className={clsx(
                 'sticky top-[76px] relative flex h-[calc(100vh-76px)] flex-shrink-0 flex-col gap-4 border-l border-glass-border glass transition-all duration-300 ease-in-out',
-                rightSidebarCollapsed ? 'w-0 overflow-hidden border-l-0 p-0' : 'w-[360px] overflow-y-auto p-5'
+                rightSidebarCollapsed ? 'w-0 overflow-hidden border-l-0 p-0' : 'w-[400px] overflow-y-auto p-5'
               )}
             >
               <SidebarToggle
@@ -572,6 +573,7 @@ const WorkspacePageNew = () => {
                 label="tools"
               />
               <div className={clsx('flex flex-col gap-4', rightSidebarCollapsed ? 'opacity-0 w-0' : 'min-w-[320px]')}>
+                <WorkspacePersonalizationPanel workspaceId={singleWorkspaceId} />
                 <ToolTimeline events={toolEvents} />
                 <WorkspacePluginsPanel workspaceId={singleWorkspaceId} />
                 <UserApiKeyPanel />

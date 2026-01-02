@@ -225,6 +225,16 @@ def get_run_env_internal(
     if secrets:
         env["MCP_SECRETS_JSON"] = json.dumps(secrets)
 
+    workspace = session.get(Workspace, run.workspace_id)
+    prompt_mode = "default"
+    if workspace:
+        prompt_mode = (workspace.system_prompt_mode or prompt_mode).lower()
+        if workspace.system_prompt_append:
+            env["SYSTEM_PROMPT_APPEND"] = workspace.system_prompt_append
+        if workspace.system_prompt_custom:
+            env["SYSTEM_PROMPT_CUSTOM"] = workspace.system_prompt_custom
+    env["SYSTEM_PROMPT_MODE"] = prompt_mode
+
     return env
 
 

@@ -67,6 +67,9 @@ class Workspace(TimestampMixin, table=True):
     description: Optional[str] = Field(default=None, max_length=1000)
     owner_id: UUID = Field(foreign_key="users.id", index=True)
     directory_path: str = Field(max_length=500, unique=True)  # /data/workspaces/{workspace_id}
+    system_prompt_mode: str = Field(default="default", max_length=20)
+    system_prompt_append: Optional[str] = Field(default=None)
+    system_prompt_custom: Optional[str] = Field(default=None)
 
     owner: Optional[User] = Relationship(back_populates="workspaces")
     files: List["WorkspaceFile"] = Relationship(back_populates="workspace", sa_relationship_kwargs={"cascade": "all, delete-orphan"})

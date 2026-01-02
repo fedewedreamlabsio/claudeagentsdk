@@ -272,6 +272,20 @@ function resolveMcpServers(servers, secrets) {
   return { resolved, missing };
 }
 
+function buildSystemPrompt(mode, appendText, customText) {
+  const normalizedMode = String(mode || 'default').toLowerCase();
+  const append = String(appendText || '').trim();
+  const custom = String(customText || '').trim();
+
+  if (normalizedMode === 'custom' && custom) {
+    return custom;
+  }
+  if (normalizedMode === 'append' && append) {
+    return { type: 'preset', preset: 'claude_code', append };
+  }
+  return { type: 'preset', preset: 'claude_code' };
+}
+
 async function listPluginPaths() {
   const pluginsDir = path.join(WORKSPACE_DIR, '.claude-plugins');
   try {
@@ -297,6 +311,12 @@ async function main() {
   const env = await fetchJson(BACKEND_URL + '/api/runs/' + RUN_ID + '/env/internal', {
     headers: { 'X-Runner-Token': RUNNER_TOKEN }
   });
+  const {
+    SYSTEM_PROMPT_MODE,
+    SYSTEM_PROMPT_APPEND,
+    SYSTEM_PROMPT_CUSTOM,
+    ...envVars
+  } = env || {};
 
   let mcpSecrets = {};
   if (env.MCP_SECRETS_JSON) {
@@ -345,14 +365,14 @@ async function main() {
       plugins,
       env: {
         ...process.env,
-        ...env,
+        ...envVars,
         HOME: homeDir,
       },
-      systemPrompt: {
-        type: 'preset',
-        preset: 'claude_code',
-        append: 'You are running in an ephemeral sandbox. Be concise.'
-      },
+      systemPrompt: buildSystemPrompt(
+        SYSTEM_PROMPT_MODE,
+        SYSTEM_PROMPT_APPEND,
+        SYSTEM_PROMPT_CUSTOM,
+      ),
       tools: { type: 'preset', preset: 'claude_code' },
       hooks: {
         PreToolUse: [{

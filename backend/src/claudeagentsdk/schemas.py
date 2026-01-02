@@ -66,6 +66,18 @@ class WorkspaceRead(BaseModel):
     file_count: int = 0  # Computed field
 
 
+class WorkspaceSettingsRead(BaseModel):
+    system_prompt_mode: Literal["default", "append", "custom"]
+    system_prompt_append: Optional[str] = None
+    system_prompt_custom: Optional[str] = None
+
+
+class WorkspaceSettingsUpdate(BaseModel):
+    system_prompt_mode: Optional[Literal["default", "append", "custom"]] = None
+    system_prompt_append: Optional[str] = None
+    system_prompt_custom: Optional[str] = None
+
+
 class WorkspaceFileRead(BaseModel):
     id: UUID
     filename: str

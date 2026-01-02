@@ -5,6 +5,7 @@ import re
 import shutil
 import tempfile
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List
 from uuid import UUID
@@ -35,6 +36,8 @@ from ..schemas import (
     WorkspaceMCPConfig,
     WorkspaceMCPConfigUpdate,
     WorkspaceRead,
+    WorkspaceSettingsRead,
+    WorkspaceSettingsUpdate,
 )
 
 
@@ -348,6 +351,55 @@ def get_workspace(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
 
     return _to_workspace_read(workspace, session)
+
+
+@router.get("/{workspace_id}/settings", response_model=WorkspaceSettingsRead)
+def get_workspace_settings(
+    workspace_id: UUID,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    return _to_workspace_settings_read(workspace)
+
+
+@router.patch("/{workspace_id}/settings", response_model=WorkspaceSettingsRead)
+def update_workspace_settings(
+    workspace_id: UUID,
+    payload: WorkspaceSettingsUpdate,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    if payload.system_prompt_mode is not None:
+        workspace.system_prompt_mode = payload.system_prompt_mode
+
+    if payload.system_prompt_append is not None:
+        append_value = payload.system_prompt_append.strip()
+        workspace.system_prompt_append = append_value or None
+
+    if payload.system_prompt_custom is not None:
+        custom_value = payload.system_prompt_custom.strip()
+        workspace.system_prompt_custom = custom_value or None
+
+    if workspace.system_prompt_mode == "custom" and not workspace.system_prompt_custom:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Custom system prompt is required",
+        )
+
+    workspace.updated_at = datetime.now(timezone.utc)
+    session.add(workspace)
+    session.commit()
+    session.refresh(workspace)
+
+    return _to_workspace_settings_read(workspace)
 
 
 @router.delete("/{workspace_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -1005,4 +1057,16 @@ def _to_workspace_read(workspace: Workspace, session: Session) -> WorkspaceRead:
         created_at=workspace.created_at,
         updated_at=workspace.updated_at,
         file_count=file_count,
+    )
+
+
+def _to_workspace_settings_read(workspace: Workspace) -> WorkspaceSettingsRead:
+    mode = (workspace.system_prompt_mode or "default").lower()
+    if mode not in {"default", "append", "custom"}:
+        mode = "default"
+
+    return WorkspaceSettingsRead(
+        system_prompt_mode=mode,
+        system_prompt_append=workspace.system_prompt_append or None,
+        system_prompt_custom=workspace.system_prompt_custom or None,
     )

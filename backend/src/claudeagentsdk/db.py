@@ -26,6 +26,7 @@ def init_db() -> None:
     _ensure_user_clerk_column()
     _ensure_api_key_table()
     _ensure_agent_runs_sandbox_id_column()
+    _ensure_workspace_prompt_columns()
 
 
 def _ensure_agent_runs_sandbox_id_column() -> None:
@@ -102,7 +103,33 @@ def _ensure_api_key_table() -> None:
                     """
                 )
             )
-            connection.execute(text("CREATE INDEX IF NOT EXISTS ix_user_api_keys_user_id ON user_api_keys (user_id)"))
+        connection.execute(text("CREATE INDEX IF NOT EXISTS ix_user_api_keys_user_id ON user_api_keys (user_id)"))
+
+
+def _ensure_workspace_prompt_columns() -> None:
+    inspector = inspect(engine)
+
+    try:
+        columns = {column["name"] for column in inspector.get_columns("workspaces")}
+    except Exception:  # pragma: no cover
+        return
+
+    column_type = "TEXT"
+    with engine.begin() as connection:
+        if "system_prompt_mode" not in columns:
+            connection.execute(
+                text(
+                    f"ALTER TABLE workspaces ADD COLUMN system_prompt_mode {column_type} DEFAULT 'default'"
+                )
+            )
+        if "system_prompt_append" not in columns:
+            connection.execute(
+                text(f"ALTER TABLE workspaces ADD COLUMN system_prompt_append {column_type}")
+            )
+        if "system_prompt_custom" not in columns:
+            connection.execute(
+                text(f"ALTER TABLE workspaces ADD COLUMN system_prompt_custom {column_type}")
+            )
 
 
 def get_session() -> Generator:

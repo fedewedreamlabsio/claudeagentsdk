@@ -48,6 +48,10 @@ export const api = {
   createWorkspace: (payload) => client.post('/api/workspaces/', payload),
   getWorkspace: (workspaceId) => client.get(`/api/workspaces/${workspaceId}`),
   deleteWorkspace: (workspaceId) => client.delete(`/api/workspaces/${workspaceId}`),
+  getWorkspaceSettings: (workspaceId) =>
+    client.get(`/api/workspaces/${workspaceId}/settings`),
+  updateWorkspaceSettings: (workspaceId, payload) =>
+    client.patch(`/api/workspaces/${workspaceId}/settings`, payload),
 
   // Workspace Files
   listWorkspaceFiles: (workspaceId) => client.get(`/api/workspaces/${workspaceId}/files`),

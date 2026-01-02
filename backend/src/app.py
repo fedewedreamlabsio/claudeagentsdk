@@ -270,6 +270,18 @@ def _resolve_user_api_key(session: Session, user: User) -> Tuple[Optional[Dict[s
     return None, None
 
 
+def _build_system_prompt(workspace: Workspace) -> object:
+    mode = (workspace.system_prompt_mode or "default").lower()
+    append_text = (workspace.system_prompt_append or "").strip()
+    custom_text = (workspace.system_prompt_custom or "").strip()
+
+    if mode == "custom" and custom_text:
+        return custom_text
+    if mode == "append" and append_text:
+        return {"type": "preset", "preset": "claude_code", "append": append_text}
+    return {"type": "preset", "preset": "claude_code"}
+
+
 class ActiveClaudeSession:
     def __init__(self, client: ClaudeSDKClient, user_id: UUID) -> None:
         self.client = client
@@ -525,13 +537,7 @@ async def websocket_endpoint(
         permission_mode="acceptEdits",
         max_turns=30,
         cwd=workspace.directory_path,
-        system_prompt=f"""You are a helpful AI assistant with access to development tools.
-You are currently working in workspace: "{workspace.name}"
-Working directory: {workspace.directory_path}
-
-You can read, write, and edit files, run bash commands, search the web, and more.
-All files you create will be in this workspace directory.
-Be concise and helpful in your responses.""",
+        system_prompt=_build_system_prompt(workspace),
         continue_conversation=is_resuming_session,
         resume=resume_session_id,
         plugins=plugins_config or None,
