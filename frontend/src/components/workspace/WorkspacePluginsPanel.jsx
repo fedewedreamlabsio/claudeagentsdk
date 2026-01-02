@@ -15,6 +15,8 @@ const slugifySecretName = (value) => {
 };
 
 const MCP_SECRET_URL_TOKEN = /\$\{secret:[^}]+\}|<[^>]+>|\{[^}]+\}/i;
+const DEFAULT_MCP_AUTH_HEADER = 'Authorization';
+const COMPOSIO_MCP_AUTH_HEADER = 'X-API-KEY';
 const MCP_QUERY_SECRET_KEYS = [
   'tavilyapikey',
   'apikey',
@@ -25,6 +27,36 @@ const MCP_QUERY_SECRET_KEYS = [
   'secret',
   'auth',
 ];
+
+const getSuggestedMcpHeaderName = (rawUrl) => {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return DEFAULT_MCP_AUTH_HEADER;
+  }
+
+  try {
+    const hostname = new URL(trimmed).hostname.toLowerCase();
+    if (hostname.includes('composio')) {
+      return COMPOSIO_MCP_AUTH_HEADER;
+    }
+  } catch {
+    if (trimmed.toLowerCase().includes('composio')) {
+      return COMPOSIO_MCP_AUTH_HEADER;
+    }
+  }
+
+  return DEFAULT_MCP_AUTH_HEADER;
+};
+
+const buildMcpHeaderValue = (headerName, placeholder) => {
+  if (!placeholder) {
+    return '';
+  }
+  if (headerName.toLowerCase() === 'authorization') {
+    return `Bearer ${placeholder}`;
+  }
+  return placeholder;
+};
 
 const slugifyMcpServerName = (value) => {
   const slug = value
@@ -53,12 +85,9 @@ const applySecretToUrl = (rawUrl, placeholder) => {
   try {
     const parsed = new URL(trimmed);
     const params = Array.from(parsed.searchParams.keys());
-    let match = params.find((param) =>
+    const match = params.find((param) =>
       MCP_QUERY_SECRET_KEYS.includes(param.toLowerCase()),
     );
-    if (!match && params.length === 1) {
-      [match] = params;
-    }
     if (match) {
       parsed.searchParams.set(match, placeholder);
       return { url: parsed.toString(), usedInUrl: true };
@@ -75,6 +104,8 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
   const [mcpServerName, setMcpServerName] = useState('');
   const [mcpServerUrl, setMcpServerUrl] = useState('');
   const [mcpServerSecret, setMcpServerSecret] = useState('');
+  const [mcpHeaderName, setMcpHeaderName] = useState('');
+  const [mcpHeaderTouched, setMcpHeaderTouched] = useState(false);
   const [mcpError, setMcpError] = useState(null);
   const [secretName, setSecretName] = useState('');
   const [secretValue, setSecretValue] = useState('');
@@ -97,6 +128,10 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
   const mcpSecretPlaceholder = mcpSecretSlug
     ? `\${secret:${mcpSecretSlug}}`
     : '';
+  const suggestedHeaderName = useMemo(
+    () => getSuggestedMcpHeaderName(mcpServerUrl),
+    [mcpServerUrl],
+  );
 
   const {
     data: plugins = [],
@@ -155,6 +190,8 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
       setMcpServerName('');
       setMcpServerUrl('');
       setMcpServerSecret('');
+      setMcpHeaderName('');
+      setMcpHeaderTouched(false);
       setMcpError(null);
     },
   });
@@ -248,8 +285,14 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
 
     const { url, usedInUrl } = applySecretToUrl(serverUrl, mcpSecretPlaceholder);
     const entry = { url };
+    const resolvedHeaderName = mcpHeaderName.trim() || suggestedHeaderName;
     if (mcpSecretSlug && !usedInUrl) {
-      entry.headers = { Authorization: `Bearer ${mcpSecretPlaceholder}` };
+      entry.headers = {
+        [resolvedHeaderName]: buildMcpHeaderValue(
+          resolvedHeaderName,
+          mcpSecretPlaceholder,
+        ),
+      };
     }
 
     setMcpError(null);
@@ -270,6 +313,12 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!mcpHeaderTouched) {
+      setMcpHeaderName(suggestedHeaderName);
+    }
+  }, [mcpHeaderTouched, suggestedHeaderName]);
 
   const handleSecretSubmit = (event) => {
     event.preventDefault();
@@ -546,6 +595,10 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
                 (for example Tavily), keep that placeholder and add your secret name —
                 we will replace it. OAuth logins are not supported.
               </p>
+              <p>
+                Composio MCP servers expect the API key in an <span className="font-mono text-white/60">X-API-KEY</span> header.
+                We will suggest that header automatically when the URL includes composio.dev.
+              </p>
             </div>
             <form className="space-y-3 px-3 py-3" onSubmit={handleMcpSubmit}>
               <div className="space-y-1">
@@ -598,9 +651,34 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
                 {mcpSecretSlug && (
                   <p className="text-xs text-white/40">
                     Will reference <span className="font-mono text-white/70">{`\${secret:${mcpSecretSlug}}`}</span>.
-                    If no placeholder is found, we send it as an Authorization header.
+                    If no placeholder is found, we send it as a header value.
                   </p>
                 )}
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="mcp-header-name" className="text-sm font-medium text-white/60">
+                  Auth header name (optional)
+                </label>
+                <input
+                  id="mcp-header-name"
+                  type="text"
+                  value={mcpHeaderName}
+                  onChange={(event) => {
+                    setMcpHeaderName(event.target.value);
+                    setMcpHeaderTouched(true);
+                  }}
+                  placeholder={suggestedHeaderName}
+                  list="mcp-header-options"
+                  className="w-full rounded-lg glass-subtle px-3 py-2 text-sm text-white/90 placeholder:text-white/30 transition-colors focus:bg-white/[0.06] focus:outline-none"
+                />
+                <datalist id="mcp-header-options">
+                  <option value="Authorization" />
+                  <option value="X-API-KEY" />
+                </datalist>
+                <p className="text-xs text-white/40">
+                  Defaults to <span className="font-mono text-white/70">{suggestedHeaderName}</span>.
+                  Authorization headers use the Bearer prefix.
+                </p>
               </div>
               {mcpError ? <p className="text-xs text-rose-400">{mcpError}</p> : null}
               <button

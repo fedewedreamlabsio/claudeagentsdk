@@ -73,4 +73,34 @@ describe('WorkspacePluginsPanel', () => {
       });
     });
   });
+
+  it('uses X-API-KEY header for Composio URLs', async () => {
+    renderWithClient(<WorkspacePluginsPanel workspaceId="workspace-1" />);
+
+    const nameInput = await screen.findByLabelText(/server name/i);
+    const urlInput = screen.getByLabelText(/server url/i);
+    const secretInput = screen.getByLabelText(/secret name/i);
+    fireEvent.change(nameInput, { target: { value: 'Composio' } });
+    fireEvent.change(urlInput, {
+      target: {
+        value: 'https://backend.composio.dev/v3/mcp/demo/mcp?user_id=user-123',
+      },
+    });
+    fireEvent.change(secretInput, { target: { value: 'composio-api-key' } });
+
+    const submitButton = screen.getByRole('button', { name: /save mcp server/i });
+    fireEvent.click(submitButton);
+
+    await waitFor(() => {
+      expect(api.upsertMcpConfig).toHaveBeenCalledWith('workspace-1', {
+        entries: {
+          composio: {
+            url: 'https://backend.composio.dev/v3/mcp/demo/mcp?user_id=user-123',
+            headers: { 'X-API-KEY': '${secret:composio-api-key}' },
+          },
+        },
+        mode: 'merge',
+      });
+    });
+  });
 });
