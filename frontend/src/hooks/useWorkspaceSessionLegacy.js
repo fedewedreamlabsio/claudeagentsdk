@@ -23,6 +23,8 @@ const convertToolEvent = (event) => ({
   output: event.output,
 });
 
+const TOOL_EVENT_CAP = 20;
+
 const normalizeOptions = (input) => {
   if (!input) {
     return {
@@ -253,7 +255,7 @@ export const useWorkspaceSession = (options) => {
       .then(({ data }) => {
         if (cancelled) return;
         setMessages(data.messages.map(convertMessage));
-        setToolEvents(data.tool_events.map(convertToolEvent));
+        setToolEvents(data.tool_events.map(convertToolEvent).slice(-TOOL_EVENT_CAP));
         setTotalCostUsd(data.total_cost_usd || 0);
         setConnectionStatus((status) => (status === 'streaming' ? status : 'ready'));
       })
@@ -369,7 +371,7 @@ export const useWorkspaceSession = (options) => {
                 setToolEvents((prev) => {
                   const existing = prev.find((eventItem) => eventItem.id === data.event_id);
                   if (existing) {
-                    return prev.map((eventItem) =>
+                    const updated = prev.map((eventItem) =>
                       eventItem.id === data.event_id
                         ? {
                             ...eventItem,
@@ -378,8 +380,9 @@ export const useWorkspaceSession = (options) => {
                           }
                         : eventItem,
                     );
+                    return updated.length > TOOL_EVENT_CAP ? updated.slice(-TOOL_EVENT_CAP) : updated;
                   }
-                  return [
+                  const next = [
                     ...prev,
                     {
                       id: data.event_id,
@@ -390,6 +393,7 @@ export const useWorkspaceSession = (options) => {
                       output: null,
                     },
                   ];
+                  return next.length > TOOL_EVENT_CAP ? next.slice(-TOOL_EVENT_CAP) : next;
                 });
                 break;
               case 'complete':
