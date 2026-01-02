@@ -30,7 +30,7 @@ const parseWorkspaceIds = (value) => {
 };
 
 const buildGodModeSearch = (ids, focusId) => {
-  const params = new URLSearchParams();
+  const params = new window.URLSearchParams();
   params.set('mode', 'god');
   if (ids.length) {
     params.set('workspaces', ids.join(','));
@@ -90,10 +90,11 @@ const WorkspacePageNew = () => {
   const searchValue = searchParams.toString();
 
   useEffect(() => {
-    const workspaceIds = parseWorkspaceIds(searchParams.get('workspaces'));
-    const focusId = searchParams.get('focus') || workspaceIds[0] || null;
+    const params = new window.URLSearchParams(searchValue);
+    const workspaceIds = parseWorkspaceIds(params.get('workspaces'));
+    const focusId = params.get('focus') || workspaceIds[0] || null;
     const shouldUseGodMode =
-      !routeWorkspaceId && (searchParams.get('mode') === 'god' || workspaceIds.length > 0);
+      !routeWorkspaceId && (params.get('mode') === 'god' || workspaceIds.length > 0);
 
     syncingFromUrlRef.current = true;
 

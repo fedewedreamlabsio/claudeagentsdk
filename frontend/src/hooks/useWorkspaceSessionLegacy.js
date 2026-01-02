@@ -542,6 +542,10 @@ export const useWorkspaceSession = (options) => {
     requireUserApiKey,
     userHasKey,
     userKeyStatusReady,
+    applyMessageCap,
+    flushPendingText,
+    pushMessage,
+    scheduleFlush,
   ]);
 
   useEffect(() => {

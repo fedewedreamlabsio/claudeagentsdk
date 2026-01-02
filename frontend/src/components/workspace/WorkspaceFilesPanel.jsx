@@ -24,27 +24,6 @@ const getFileExtension = (filename) => {
   return parts.length > 1 ? parts[parts.length - 1].toLowerCase() : '';
 };
 
-const CodeBlock = ({ children, className }) => {
-  const language = className?.replace('language-', '') || 'text';
-  const code = String(children).replace(/\n$/, '');
-
-  return (
-    <Highlight theme={themes.vsDark} code={code} language={language}>
-      {({ className: highlightClassName, style, tokens, getLineProps, getTokenProps }) => (
-        <pre className={clsx(highlightClassName, 'my-3 overflow-x-auto rounded-lg p-4 text-xs')} style={style}>
-          {tokens.map((line, i) => (
-            <div key={i} {...getLineProps({ line })}>
-              {line.map((token, key) => (
-                <span key={key} {...getTokenProps({ token })} />
-              ))}
-            </div>
-          ))}
-        </pre>
-      )}
-    </Highlight>
-  );
-};
-
 const MarkdownCodeBlock = ({ children, className }) => {
   const language = className?.replace('language-', '') || 'text';
   const code = String(children).replace(/\n$/, '');
