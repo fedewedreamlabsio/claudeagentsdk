@@ -14,7 +14,8 @@ const slugifySecretName = (value) => {
   return trimmed;
 };
 
-const MCP_SECRET_URL_TOKEN = /\$\{secret:[^}]+\}|<[^>]+>|\{[^}]+\}/i;
+const MCP_SECRET_PLACEHOLDER = /\$\{secret:[^}]+\}/i;
+const MCP_TOKEN_PLACEHOLDER = /<([^>]+)>|\{([^}]+)\}/g;
 const DEFAULT_MCP_AUTH_HEADER = 'Authorization';
 const COMPOSIO_MCP_AUTH_HEADER = 'X-API-KEY';
 const MCP_QUERY_SECRET_KEYS = [
@@ -27,6 +28,24 @@ const MCP_QUERY_SECRET_KEYS = [
   'secret',
   'auth',
 ];
+
+const shouldReplaceTokenPlaceholder = (token) => {
+  if (!token) {
+    return false;
+  }
+  const normalized = token.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!normalized) {
+    return false;
+  }
+  if (
+    MCP_QUERY_SECRET_KEYS.some((key) =>
+      normalized.includes(key.toLowerCase().replace(/[^a-z0-9]/g, '')),
+    )
+  ) {
+    return true;
+  }
+  return /api|key|token|secret|auth/.test(normalized);
+};
 
 const getSuggestedMcpHeaderName = (rawUrl) => {
   const trimmed = rawUrl.trim();
@@ -75,11 +94,27 @@ const applySecretToUrl = (rawUrl, placeholder) => {
     return { url: trimmed, usedInUrl: false };
   }
 
-  if (MCP_SECRET_URL_TOKEN.test(trimmed)) {
+  if (MCP_SECRET_PLACEHOLDER.test(trimmed)) {
     return {
-      url: trimmed.replace(MCP_SECRET_URL_TOKEN, placeholder),
+      url: trimmed.replace(MCP_SECRET_PLACEHOLDER, placeholder),
       usedInUrl: true,
     };
+  }
+
+  let replacedToken = false;
+  const tokenReplacedUrl = trimmed.replace(
+    MCP_TOKEN_PLACEHOLDER,
+    (match, first, second) => {
+      const token = first || second || '';
+      if (shouldReplaceTokenPlaceholder(token)) {
+        replacedToken = true;
+        return placeholder;
+      }
+      return match;
+    },
+  );
+  if (replacedToken) {
+    return { url: tokenReplacedUrl, usedInUrl: true };
   }
 
   try {
@@ -594,6 +629,10 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
                 If the provider gives a URL with <code className="rounded bg-white/5 px-1 font-mono text-white/60">&lt;your-api-key&gt;</code>
                 (for example Tavily), keep that placeholder and add your secret name —
                 we will replace it. OAuth logins are not supported.
+              </p>
+              <p>
+                We only replace placeholders that look like API keys. If the URL includes
+                <span className="font-mono text-white/60">user_id</span>, keep the real value.
               </p>
               <p>
                 Composio MCP servers expect the API key in an <span className="font-mono text-white/60">X-API-KEY</span> header.
