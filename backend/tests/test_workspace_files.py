@@ -14,7 +14,7 @@ os.environ.setdefault("CLERK_TEST_MODE", "true")
 from app import app  # noqa: E402
 from claudeagentsdk.config import get_settings  # noqa: E402
 from claudeagentsdk.db import SessionLocal  # noqa: E402
-from claudeagentsdk.models import Workspace  # noqa: E402
+from claudeagentsdk.models import AgentRun, RunEvent, Workspace, WorkspaceSession  # noqa: E402
 
 pytestmark = pytest.mark.anyio
 
@@ -201,3 +201,30 @@ async def test_delete_workspace_with_invalid_directory_path():
             headers=headers,
         )
         assert get_resp.status_code == 404
+
+
+async def test_delete_workspace_cleans_related_records():
+    async with build_client() as client:
+        headers = auth_headers("cleanup@example.com")
+        workspace_id = await _create_workspace(client, headers)
+
+        run_resp = await client.post(
+            "/api/runs",
+            json={"workspace_id": workspace_id, "message": "cleanup run"},
+            headers=headers,
+        )
+        assert run_resp.status_code == 201, run_resp.text
+        run_id = run_resp.json()["id"]
+        session_id = run_resp.json()["workspace_session_id"]
+
+        delete_resp = await client.delete(
+            f"/api/workspaces/{workspace_id}",
+            headers=headers,
+        )
+        assert delete_resp.status_code == 204, delete_resp.text
+
+        with SessionLocal() as session:
+            assert session.get(Workspace, workspace_id) is None
+            assert session.get(WorkspaceSession, session_id) is None
+            assert session.get(AgentRun, run_id) is None
+            assert session.query(RunEvent).filter(RunEvent.run_id == run_id).count() == 0

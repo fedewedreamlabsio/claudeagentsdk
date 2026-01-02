@@ -11,13 +11,23 @@ from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse, PlainTextResponse
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import get_session
 from ..dependencies import get_current_user
 from ..internal_auth import require_runner_token
-from ..models import User, Workspace, WorkspaceFile
+from ..models import (
+    AgentRun,
+    Message,
+    RunEvent,
+    ToolEvent,
+    User,
+    Workspace,
+    WorkspaceFile,
+    WorkspaceSession,
+)
 from ..plugins import discover_plugins, get_workspace_plugins_root, load_plugin_manifest
 from ..schemas import (
     WorkspaceCreate,
@@ -350,6 +360,57 @@ def delete_workspace(
     workspace = session.get(Workspace, workspace_id)
     if not workspace or workspace.owner_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    session_ids = [
+        row[0]
+        for row in session.query(WorkspaceSession.id)
+        .filter(WorkspaceSession.workspace_id == workspace_id)
+        .all()
+    ]
+
+    run_query = session.query(AgentRun.id)
+    if session_ids:
+        run_query = run_query.filter(
+            or_(
+                AgentRun.workspace_id == workspace_id,
+                AgentRun.workspace_session_id.in_(session_ids),
+            )
+        )
+    else:
+        run_query = run_query.filter(AgentRun.workspace_id == workspace_id)
+
+    run_ids = [row[0] for row in run_query.all()]
+
+    try:
+        if run_ids:
+            session.query(RunEvent).filter(RunEvent.run_id.in_(run_ids)).delete(
+                synchronize_session=False
+            )
+            session.query(AgentRun).filter(AgentRun.id.in_(run_ids)).delete(
+                synchronize_session=False
+            )
+
+        if session_ids:
+            session.query(ToolEvent).filter(ToolEvent.session_id.in_(session_ids)).delete(
+                synchronize_session=False
+            )
+            session.query(Message).filter(Message.session_id.in_(session_ids)).delete(
+                synchronize_session=False
+            )
+            session.query(WorkspaceSession).filter(
+                WorkspaceSession.id.in_(session_ids)
+            ).delete(synchronize_session=False)
+
+        session.query(WorkspaceFile).filter(WorkspaceFile.workspace_id == workspace_id).delete(
+            synchronize_session=False
+        )
+    except Exception as exc:
+        session.rollback()
+        logger.exception("Failed to delete workspace data for %s", workspace_id)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to delete workspace data",
+        ) from exc
 
     # Delete directory and all files
     if workspace.directory_path:
