@@ -163,7 +163,7 @@ const SNAPSHOT_PATH = '/vercel/sandbox/workspace.zip';
 const WORKSPACE_DIR = '/vercel/sandbox/workspace';
 
 async function fetchJson(url, options) {
-  const resp = await fetch(url, options);
+  const resp = await fetchWithRetry(url, options);
   if (!resp.ok) {
     const text = await resp.text().catch(() => '');
     throw new Error('Request failed (' + resp.status + '): ' + text);
@@ -171,38 +171,103 @@ async function fetchJson(url, options) {
   return resp.json();
 }
 
+const RETRYABLE_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function fetchWithRetry(
+  url,
+  options,
+  { retries = 4, backoffMs = 500, timeoutMs = 10000 } = {},
+) {
+  let attempt = 0;
+  while (true) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const resp = await fetch(url, { ...options, signal: controller.signal });
+      if (!resp.ok && RETRYABLE_STATUSES.has(resp.status) && attempt < retries) {
+        throw new Error('Retryable response ' + resp.status);
+      }
+      return resp;
+    } catch (error) {
+      if (attempt >= retries) {
+        throw error;
+      }
+      const delay = Math.min(backoffMs * (2 ** attempt), 8000);
+      await sleep(delay);
+      attempt += 1;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+}
+
 async function postEvents(events) {
   if (!events.length) return;
-  await fetch(BACKEND_URL + '/api/runs/' + RUN_ID + '/events', {
-    method: 'POST',
-    headers: {
-      'X-Runner-Token': RUNNER_TOKEN,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({ events })
-  });
+  try {
+    const resp = await fetchWithRetry(
+      BACKEND_URL + '/api/runs/' + RUN_ID + '/events',
+      {
+        method: 'POST',
+        headers: {
+          'X-Runner-Token': RUNNER_TOKEN,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ events })
+      },
+      { retries: 3, backoffMs: 500, timeoutMs: 10000 },
+    );
+    if (!resp.ok) {
+      throw new Error('Run event post failed (' + resp.status + ')');
+    }
+  } catch (error) {
+    console.warn('[runner] failed to post events', error?.message || error);
+  }
 }
 
 async function setStatus(status, extra = {}) {
-  await fetch(BACKEND_URL + '/api/runs/' + RUN_ID + '/status', {
-    method: 'POST',
-    headers: {
-      'X-Runner-Token': RUNNER_TOKEN,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({ status, ...extra })
-  });
+  try {
+    const resp = await fetchWithRetry(
+      BACKEND_URL + '/api/runs/' + RUN_ID + '/status',
+      {
+        method: 'POST',
+        headers: {
+          'X-Runner-Token': RUNNER_TOKEN,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ status, ...extra })
+      },
+      { retries: 5, backoffMs: 750, timeoutMs: 10000 },
+    );
+    if (!resp.ok) {
+      throw new Error('Status update failed (' + resp.status + ')');
+    }
+  } catch (error) {
+    console.warn('[runner] failed to update status', error?.message || error);
+  }
 }
 
 async function storeAssistant(content) {
-  await fetch(BACKEND_URL + '/api/runs/' + RUN_ID + '/assistant/internal', {
-    method: 'POST',
-    headers: {
-      'X-Runner-Token': RUNNER_TOKEN,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({ content })
-  });
+  try {
+    const resp = await fetchWithRetry(
+      BACKEND_URL + '/api/runs/' + RUN_ID + '/assistant/internal',
+      {
+        method: 'POST',
+        headers: {
+          'X-Runner-Token': RUNNER_TOKEN,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ content })
+      },
+      { retries: 4, backoffMs: 750, timeoutMs: 10000 },
+    );
+    if (!resp.ok) {
+      throw new Error('Assistant store failed (' + resp.status + ')');
+    }
+  } catch (error) {
+    console.warn('[runner] failed to store assistant message', error?.message || error);
+  }
 }
 
 function extractText(message) {
@@ -448,18 +513,8 @@ async function main() {
 }
 
 main().catch(async (error) => {
-  try {
-    await fetch(BACKEND_URL + '/api/runs/' + RUN_ID + '/events', {
-      method: 'POST',
-      headers: { 'X-Runner-Token': RUNNER_TOKEN, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ events: [{ type: 'error', payload: { message: error?.message || 'Runner failed' } }] })
-    });
-    await fetch(BACKEND_URL + '/api/runs/' + RUN_ID + '/status', {
-      method: 'POST',
-      headers: { 'X-Runner-Token': RUNNER_TOKEN, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: 'error', error_message: error?.message || 'Runner failed' })
-    });
-  } catch {}
+  await postEvents([{ type: 'error', payload: { message: error?.message || 'Runner failed' } }]);
+  await setStatus('error', { error_message: error?.message || 'Runner failed' });
   process.exit(1);
 });
 `;
@@ -471,27 +526,80 @@ const BACKEND_URL = ${JSON.stringify(BACKEND_API_BASE)};
 const RUNNER_TOKEN = ${JSON.stringify(RUNNER_TOKEN)};
 const RUN_ID = ${JSON.stringify(runId)};
 
+const RETRYABLE_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function fetchWithRetry(
+  url,
+  options,
+  { retries = 3, backoffMs = 500, timeoutMs = 10000 } = {},
+) {
+  let attempt = 0;
+  while (true) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const resp = await fetch(url, { ...options, signal: controller.signal });
+      if (!resp.ok && RETRYABLE_STATUSES.has(resp.status) && attempt < retries) {
+        throw new Error('Retryable response ' + resp.status);
+      }
+      return resp;
+    } catch (error) {
+      if (attempt >= retries) {
+        throw error;
+      }
+      const delay = Math.min(backoffMs * (2 ** attempt), 8000);
+      await sleep(delay);
+      attempt += 1;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+}
+
 async function postEvents(events) {
   if (!events.length) return;
-  await fetch(BACKEND_URL + '/api/runs/' + RUN_ID + '/events', {
-    method: 'POST',
-    headers: {
-      'X-Runner-Token': RUNNER_TOKEN,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ events }),
-  });
+  try {
+    const resp = await fetchWithRetry(
+      BACKEND_URL + '/api/runs/' + RUN_ID + '/events',
+      {
+        method: 'POST',
+        headers: {
+          'X-Runner-Token': RUNNER_TOKEN,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ events }),
+      },
+    );
+    if (!resp.ok) {
+      throw new Error('Run event post failed (' + resp.status + ')');
+    }
+  } catch (error) {
+    console.warn('[runner] failed to post bootstrap events', error?.message || error);
+  }
 }
 
 async function setStatus(status, extra = {}) {
-  await fetch(BACKEND_URL + '/api/runs/' + RUN_ID + '/status', {
-    method: 'POST',
-    headers: {
-      'X-Runner-Token': RUNNER_TOKEN,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ status, ...extra }),
-  });
+  try {
+    const resp = await fetchWithRetry(
+      BACKEND_URL + '/api/runs/' + RUN_ID + '/status',
+      {
+        method: 'POST',
+        headers: {
+          'X-Runner-Token': RUNNER_TOKEN,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ status, ...extra }),
+      },
+      { retries: 4, backoffMs: 750, timeoutMs: 10000 },
+    );
+    if (!resp.ok) {
+      throw new Error('Status update failed (' + resp.status + ')');
+    }
+  } catch (error) {
+    console.warn('[runner] failed to update bootstrap status', error?.message || error);
+  }
 }
 
 function run(cmd) {

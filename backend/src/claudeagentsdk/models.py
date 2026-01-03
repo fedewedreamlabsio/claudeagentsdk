@@ -173,6 +173,7 @@ class AgentRun(TimestampMixin, table=True):
     snapshot_out_key: Optional[str] = Field(default=None, max_length=500)
 
     sandbox_id: Optional[str] = Field(default=None, index=True)
+    last_event_seq: int = Field(default=0)
 
     events: List["RunEvent"] = Relationship(
         back_populates="run",

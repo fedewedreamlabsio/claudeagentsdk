@@ -28,6 +28,9 @@ const convertToolEvent = (event) => ({
 const TOOL_EVENT_CAP = 20;
 const DEFAULT_MESSAGE_LIMIT = 50;
 const ACTIVE_RUN_STORAGE_KEY = 'workspace-active-runs';
+const IDLE_RECONNECT_MS = 30000;
+const IDLE_STATUS_CHECK_MS = 60000;
+const IDLE_CHECK_INTERVAL_MS = 5000;
 const storage =
   typeof window !== 'undefined' ? window.localStorage : undefined;
 
@@ -154,17 +157,22 @@ const parseSseChunk = (chunk, onEvent) => {
   return remainder;
 };
 
-async function streamEvents({ runId, token, onEvent, after = 0, signal }) {
+async function streamEvents({ runId, token, onEvent, onActivity, after = 0, signal }) {
   const url = new URL(`${apiBase}/api/runs/${runId}/events`);
   if (after > 0) {
     url.searchParams.set('after', String(after));
   }
 
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    Accept: 'text/event-stream',
+  };
+  if (after > 0) {
+    headers['Last-Event-ID'] = String(after);
+  }
+
   const resp = await fetch(url.toString(), {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'text/event-stream',
-    },
+    headers,
     signal,
   });
 
@@ -184,6 +192,9 @@ async function streamEvents({ runId, token, onEvent, after = 0, signal }) {
     const result = await reader.read();
     done = result.done;
     if (done) break;
+    if (result.value?.length) {
+      onActivity?.();
+    }
     buffer += decoder.decode(result.value, { stream: true });
     buffer = parseSseChunk(buffer, onEvent);
   }
@@ -229,6 +240,12 @@ export const useWorkspaceSession = (options) => {
   const streamAbortRef = useRef(null);
   const streamingRef = useRef(false);
   const reconnectAttemptsRef = useRef(0);
+  const reconnectTimerRef = useRef(null);
+  const resumeActiveRunRef = useRef(null);
+  const idleTimerRef = useRef(null);
+  const lastStreamActivityRef = useRef(0);
+  const idleStatusCheckRef = useRef(false);
+  const idleReconnectPendingRef = useRef(false);
 
   const resumeSessionIdRef = useRef(resumeSessionId);
   const workspaceIdRef = useRef(workspaceId);
@@ -299,11 +316,47 @@ export const useWorkspaceSession = (options) => {
     }
   }, [currentSessionId]);
 
+  const clearReconnectTimer = useCallback(() => {
+    if (reconnectTimerRef.current) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+  }, []);
+
+  const stopIdleMonitor = useCallback(() => {
+    if (idleTimerRef.current) {
+      window.clearInterval(idleTimerRef.current);
+      idleTimerRef.current = null;
+    }
+    idleStatusCheckRef.current = false;
+    idleReconnectPendingRef.current = false;
+  }, []);
+
   const abortStream = useCallback(() => {
+    clearReconnectTimer();
+    stopIdleMonitor();
+    idleReconnectPendingRef.current = false;
     if (streamAbortRef.current) {
       streamAbortRef.current.abort();
       streamAbortRef.current = null;
     }
+  }, [clearReconnectTimer, stopIdleMonitor]);
+
+  const scheduleReconnect = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    if (!activeRunRef.current || streamingRef.current) return;
+    if (reconnectTimerRef.current) return;
+    const attempt = reconnectAttemptsRef.current;
+    const delay = Math.min(1000 * 2 ** attempt, 15000);
+    reconnectAttemptsRef.current += 1;
+    reconnectTimerRef.current = window.setTimeout(() => {
+      reconnectTimerRef.current = null;
+      resumeActiveRunRef.current?.();
+    }, delay);
+  }, []);
+
+  const markStreamActivity = useCallback(() => {
+    lastStreamActivityRef.current = Date.now();
   }, []);
 
   const persistActiveRunState = useCallback((overrides = {}) => {
@@ -325,10 +378,12 @@ export const useWorkspaceSession = (options) => {
     lastEventSeqRef.current = 0;
     lastStatusRef.current = null;
     reconnectAttemptsRef.current = 0;
+    clearReconnectTimer();
+    stopIdleMonitor();
     if (workspaceKey) {
       clearActiveRun(workspaceKey);
     }
-  }, []);
+  }, [clearReconnectTimer, stopIdleMonitor]);
 
   const applyMessageCap = useCallback((nextMessages) => {
     const limit = messageLimitRef.current;
@@ -429,6 +484,7 @@ export const useWorkspaceSession = (options) => {
 
   const handleRunEvent = useCallback((eventType, event) => {
     const payload = event?.payload || {};
+    lastStreamActivityRef.current = Date.now();
     const seq = Number(event?.seq);
     if (Number.isFinite(seq)) {
       if (seq <= lastEventSeqRef.current) {
@@ -438,6 +494,7 @@ export const useWorkspaceSession = (options) => {
       persistActiveRunState();
     }
     reconnectAttemptsRef.current = 0;
+    clearReconnectTimer();
 
     if (eventType === 'text') {
       const text = payload.content || '';
@@ -512,7 +569,38 @@ export const useWorkspaceSession = (options) => {
         streaming: false,
       });
     }
-  }, [finalizeRun, persistActiveRunState, pushMessage, scheduleFlush]);
+  }, [clearReconnectTimer, finalizeRun, persistActiveRunState, pushMessage, scheduleFlush]);
+
+  const startIdleMonitor = useCallback((runId, sessionId) => {
+    stopIdleMonitor();
+    if (typeof window === 'undefined') return;
+    markStreamActivity();
+    idleTimerRef.current = window.setInterval(async () => {
+      if (!activeRunRef.current || !streamingRef.current) return;
+      const idleMs = Date.now() - lastStreamActivityRef.current;
+      if (idleMs >= IDLE_STATUS_CHECK_MS && !idleStatusCheckRef.current) {
+        idleStatusCheckRef.current = true;
+        try {
+          const { data: run } = await api.getRun(runId);
+          if (run?.status && isTerminalStatus(run.status)) {
+            finalizeRun(run.status, run.total_cost_usd);
+            if (sessionId) {
+              await refreshSessionDetail(sessionId, { silent: true });
+            }
+            return;
+          }
+        } catch {
+          // ignore and let reconnect logic handle it
+        } finally {
+          idleStatusCheckRef.current = false;
+        }
+      }
+      if (idleMs >= IDLE_RECONNECT_MS && !idleReconnectPendingRef.current) {
+        idleReconnectPendingRef.current = true;
+        streamAbortRef.current?.abort();
+      }
+    }, IDLE_CHECK_INTERVAL_MS);
+  }, [finalizeRun, markStreamActivity, refreshSessionDetail, stopIdleMonitor]);
 
   useEffect(() => {
     return () => {
@@ -592,6 +680,8 @@ export const useWorkspaceSession = (options) => {
     streamAbortRef.current = controller;
 
     const { runId, sessionId } = activeRunRef.current;
+    idleReconnectPendingRef.current = false;
+    startIdleMonitor(runId, sessionId);
 
     try {
       await streamEvents({
@@ -600,16 +690,22 @@ export const useWorkspaceSession = (options) => {
         after: lastEventSeqRef.current,
         signal: controller.signal,
         onEvent: handleRunEvent,
+        onActivity: markStreamActivity,
       });
     } catch (error) {
       if (controller.signal.aborted) {
-        streamingRef.current = false;
-        streamAbortRef.current = null;
-        return;
+        if (!idleReconnectPendingRef.current) {
+          streamingRef.current = false;
+          streamAbortRef.current = null;
+          stopIdleMonitor();
+          return;
+        }
+        idleReconnectPendingRef.current = false;
       }
     } finally {
       streamingRef.current = false;
       streamAbortRef.current = null;
+      stopIdleMonitor();
     }
 
     if (lastStatusRef.current && isTerminalStatus(lastStatusRef.current)) {
@@ -633,7 +729,23 @@ export const useWorkspaceSession = (options) => {
     }
 
     setConnectionStatus('disconnected');
-  }, [abortStream, finalizeRun, getToken, handleRunEvent, isSignedIn, refreshSessionDetail]);
+    scheduleReconnect();
+  }, [
+    abortStream,
+    finalizeRun,
+    getToken,
+    handleRunEvent,
+    isSignedIn,
+    markStreamActivity,
+    refreshSessionDetail,
+    scheduleReconnect,
+    startIdleMonitor,
+    stopIdleMonitor,
+  ]);
+
+  useEffect(() => {
+    resumeActiveRunRef.current = resumeActiveRun;
+  }, [resumeActiveRun]);
 
   useEffect(() => {
     if (!workspaceId || !isSignedIn) return;

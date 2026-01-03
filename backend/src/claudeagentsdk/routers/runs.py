@@ -8,7 +8,7 @@ from uuid import UUID
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -59,6 +59,27 @@ def _to_run_read(run: AgentRun) -> RunRead:
         snapshot_out_key=run.snapshot_out_key,
         sandbox_id=run.sandbox_id,
     )
+
+
+def _allocate_event_seqs(session: Session, run_id: UUID, count: int) -> tuple[int, int]:
+    if count <= 0:
+        return 0, -1
+
+    session.execute(
+        update(AgentRun)
+        .where(AgentRun.id == run_id)
+        .values(last_event_seq=func.coalesce(AgentRun.last_event_seq, 0) + count)
+    )
+
+    new_seq = session.execute(
+        select(AgentRun.last_event_seq).where(AgentRun.id == run_id)
+    ).scalar_one_or_none()
+    if new_seq is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+
+    end_seq = int(new_seq)
+    start_seq = end_seq - count + 1
+    return start_seq, end_seq
 
 
 def _dispatch_run(run_id: UUID) -> None:
@@ -147,6 +168,7 @@ def create_run(
         status=AgentRunStatus.QUEUED,
         input_message=message,
         sandbox_id=sandbox_id,
+        last_event_seq=1,
     )
     session.add(run)
     session.flush()
@@ -266,6 +288,7 @@ async def stream_run_events(
             if await request.is_disconnected():
                 break
 
+            session.expire_all()
             rows = (
                 session.query(RunEvent)
                 .filter(RunEvent.run_id == run_id, RunEvent.seq > last_seq)
@@ -310,7 +333,16 @@ async def stream_run_events(
 
             await asyncio.sleep(0.25)
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+    headers = {
+        "Cache-Control": "no-cache",
+        "Connection": "keep-alive",
+        "X-Accel-Buffering": "no",
+    }
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers=headers,
+    )
 
 
 @router.post("/{run_id}/events", status_code=status.HTTP_204_NO_CONTENT)
@@ -324,8 +356,11 @@ def append_run_events(
     if not run:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
 
-    max_seq = session.query(func.max(RunEvent.seq)).filter(RunEvent.run_id == run_id).scalar() or 0
-    seq = int(max_seq)
+    if not payload.events:
+        return
+
+    start_seq, _ = _allocate_event_seqs(session, run_id, len(payload.events))
+    seq = start_seq - 1
 
     for item in payload.events:
         seq += 1
@@ -376,13 +411,12 @@ def update_run_status(
             if payload.total_cost_usd is not None:
                 workspace_session.total_cost_usd = payload.total_cost_usd
             session.add(workspace_session)
-    session.commit()
-    session.refresh(run)
 
+    seq, _ = _allocate_event_seqs(session, run.id, 1)
     session.add(
         RunEvent(
             run_id=run.id,
-            seq=(session.query(func.max(RunEvent.seq)).filter(RunEvent.run_id == run.id).scalar() or 0) + 1,
+            seq=seq,
             type="status",
             payload={
                 "status": run.status,
@@ -392,6 +426,7 @@ def update_run_status(
         )
     )
     session.commit()
+    session.refresh(run)
 
     return _to_run_read(run)
 

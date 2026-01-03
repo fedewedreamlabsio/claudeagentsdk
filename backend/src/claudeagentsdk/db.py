@@ -26,6 +26,7 @@ def init_db() -> None:
     _ensure_user_clerk_column()
     _ensure_api_key_table()
     _ensure_agent_runs_sandbox_id_column()
+    _ensure_agent_runs_last_event_seq_column()
     _ensure_workspace_prompt_columns()
 
 
@@ -43,6 +44,33 @@ def _ensure_agent_runs_sandbox_id_column() -> None:
     with engine.begin() as connection:
         connection.execute(text("ALTER TABLE agent_runs ADD COLUMN sandbox_id TEXT"))
         connection.execute(text("CREATE INDEX IF NOT EXISTS ix_agent_runs_sandbox_id ON agent_runs (sandbox_id)"))
+
+
+def _ensure_agent_runs_last_event_seq_column() -> None:
+    inspector = inspect(engine)
+
+    try:
+        columns = {column["name"] for column in inspector.get_columns("agent_runs")}
+    except Exception:  # pragma: no cover
+        return
+
+    if "last_event_seq" in columns:
+        return
+
+    with engine.begin() as connection:
+        connection.execute(text("ALTER TABLE agent_runs ADD COLUMN last_event_seq INTEGER"))
+        connection.execute(text("CREATE INDEX IF NOT EXISTS ix_agent_runs_last_event_seq ON agent_runs (last_event_seq)"))
+        connection.execute(
+            text(
+                """
+                UPDATE agent_runs
+                SET last_event_seq = COALESCE(
+                    (SELECT MAX(seq) FROM run_events WHERE run_events.run_id = agent_runs.id),
+                    0
+                )
+                """
+            )
+        )
 
 
 def _ensure_workspace_session_workspace_column() -> None:
