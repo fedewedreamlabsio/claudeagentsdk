@@ -47,6 +47,7 @@ async def test_mcp_secrets_crud_and_slugify():
         body = create_resp.json()
         assert body["name"] == "my-api-key"
         assert body["placeholder"] == "${secret:my-api-key}"
+        assert body["env_key"] == "MY_API_KEY"
         assert body["last_four"] == "alue"
 
         update_resp = await client.post(

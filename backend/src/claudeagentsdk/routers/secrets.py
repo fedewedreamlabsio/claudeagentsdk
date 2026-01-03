@@ -11,7 +11,7 @@ from ..db import get_session
 from ..dependencies import get_current_user
 from ..models import User, UserSecret
 from ..schemas import UserSecretRead, UserSecretWrite
-from ..secrets import build_secret_placeholder, slugify_secret_name
+from ..secrets import build_secret_env_key, build_secret_placeholder, slugify_secret_name
 
 
 router = APIRouter(prefix="/api/mcp-secrets", tags=["mcp-secrets"])
@@ -22,6 +22,7 @@ def _to_secret_read(secret: UserSecret) -> UserSecretRead:
         id=secret.id,
         name=secret.name,
         placeholder=build_secret_placeholder(secret.name),
+        env_key=build_secret_env_key(secret.name),
         last_four=secret.last_four,
         created_at=secret.created_at,
         updated_at=secret.updated_at,

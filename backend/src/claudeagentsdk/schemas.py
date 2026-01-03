@@ -124,6 +124,7 @@ class UserSecretRead(BaseModel):
     id: UUID
     name: str
     placeholder: str
+    env_key: str
     last_four: str
     created_at: datetime
     updated_at: datetime

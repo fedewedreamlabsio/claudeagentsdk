@@ -494,6 +494,9 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
             <p className="mt-1 text-xs text-white/40">
               Store API keys once, then reference them with <code className="rounded bg-white/5 px-1 font-mono text-white/70">${'{'}secret:name{'}'}</code>.
             </p>
+            <p className="mt-1 text-xs text-white/40">
+              Secrets are also injected into the sandbox as environment variables for direct HTTP calls.
+            </p>
           </div>
           <div className="space-y-3 px-3 py-3 text-sm">
             <form className="space-y-3" onSubmit={handleSecretSubmit}>
@@ -551,13 +554,20 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
                 <div className="text-white/50">No secrets saved yet.</div>
               ) : (
                 <ul className="space-y-2">
-                  {secrets.map((secret) => (
-                    <li key={secret.id} className="rounded-lg bg-black/20 p-2">
+                  {secrets.map((secret) => {
+                    const envKey =
+                      secret.env_key ||
+                      secret.name
+                        .toUpperCase()
+                        .replace(/[^A-Z0-9]+/g, '_')
+                        .replace(/^_+|_+$/g, '');
+                    return (
+                      <li key={secret.id} className="rounded-lg bg-black/20 p-2">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="truncate text-white/90">{secret.name}</div>
                           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-white/40">
-                            <span className="font-mono">…{secret.last_four}</span>
+                            <span className="font-mono">...{secret.last_four}</span>
                             <button
                               type="button"
                               onClick={() => handleCopyPlaceholder(secret.placeholder)}
@@ -567,6 +577,18 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
                             </button>
                           </div>
                           <div className="mt-1 font-mono text-xs text-white/50">{secret.placeholder}</div>
+                          {envKey ? (
+                            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-white/40">
+                              <span className="font-mono">{envKey}</span>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyPlaceholder(envKey)}
+                                className="rounded-md bg-white/10 px-2 py-0.5 text-xs font-medium text-white/60 transition-colors hover:bg-white/20"
+                              >
+                                Copy env
+                              </button>
+                            </div>
+                          ) : null}
                         </div>
                         <button
                           type="button"
@@ -578,7 +600,8 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
                         </button>
                       </div>
                     </li>
-                  ))}
+                  );
+                  })}
                 </ul>
               )}
             </div>

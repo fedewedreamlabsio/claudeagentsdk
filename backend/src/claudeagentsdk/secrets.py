@@ -11,6 +11,26 @@ from .models import UserSecret
 
 
 SECRET_PATTERN = re.compile(r"\$\{secret:([a-z0-9][a-z0-9\-]{0,63})\}")
+ENV_KEY_PREFIX = "CLOUD_"
+ENV_KEY_RESERVED = {
+    "ANTHROPIC_API_KEY",
+    "HOME",
+    "LANG",
+    "LC_ALL",
+    "MCP_SECRETS_JSON",
+    "NODE_ENV",
+    "PATH",
+    "PWD",
+    "SHELL",
+    "SYSTEM_PROMPT_APPEND",
+    "SYSTEM_PROMPT_CUSTOM",
+    "SYSTEM_PROMPT_MODE",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "USER",
+    "USERNAME",
+}
 
 
 def slugify_secret_name(name: str) -> str:
@@ -25,6 +45,18 @@ def slugify_secret_name(name: str) -> str:
 
 def build_secret_placeholder(name: str) -> str:
     return f"${{secret:{name}}}"
+
+
+def build_secret_env_key(name: str) -> str:
+    value = name.strip().upper()
+    value = re.sub(r"[^A-Z0-9]+", "_", value).strip("_")
+    if not value:
+        value = "CLOUD_KEY"
+    if value[0].isdigit():
+        value = f"{ENV_KEY_PREFIX}{value}"
+    if value in ENV_KEY_RESERVED:
+        value = f"{ENV_KEY_PREFIX}{value}"
+    return value
 
 
 def load_user_secrets(session: Session, user_id: UUID) -> Tuple[Dict[str, str], Iterable[str]]:

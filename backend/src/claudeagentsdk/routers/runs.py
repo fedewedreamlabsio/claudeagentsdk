@@ -28,7 +28,7 @@ from ..models import (
     Workspace,
     WorkspaceSession,
 )
-from ..secrets import load_user_secrets
+from ..secrets import build_secret_env_key, load_user_secrets
 from ..schemas import RunAssistantMessageWrite, RunCreate, RunEventAppend, RunRead, RunStatusUpdate
 
 
@@ -245,6 +245,15 @@ def get_run_env_internal(
     if secret_failures:
         logger.warning("Failed to decrypt MCP secrets for user %s: %s", run.user_id, secret_failures)
     if secrets:
+        for name, value in secrets.items():
+            env_key = build_secret_env_key(name)
+            if env_key in env:
+                env_key = (
+                    f"CLOUD_{env_key}"
+                    if not env_key.startswith("CLOUD_")
+                    else f"CLOUD_ALT_{env_key}"
+                )
+            env[env_key] = value
         env["MCP_SECRETS_JSON"] = json.dumps(secrets)
 
     workspace = session.get(Workspace, run.workspace_id)
