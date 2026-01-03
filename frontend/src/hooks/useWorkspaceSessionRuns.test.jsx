@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const apiMocks = vi.hoisted(() => ({
   getSessionDetail: vi.fn(),
+  getRun: vi.fn(),
 }));
 
 vi.mock('../api/client.js', () => ({
   api: {
     getSessionDetail: apiMocks.getSessionDetail,
+    getRun: apiMocks.getRun,
   },
 }));
 
@@ -43,13 +45,18 @@ describe('useWorkspaceSessionRuns', () => {
         },
       }),
     );
+    apiMocks.getRun.mockResolvedValue({ data: { status: 'completed' } });
     act(() => {
       useWorkspaceSessionStore.getState().reset();
     });
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem('workspace-active-runs');
+    }
   });
 
   afterEach(() => {
     apiMocks.getSessionDetail.mockClear();
+    apiMocks.getRun.mockClear();
     latest = null;
   });
 

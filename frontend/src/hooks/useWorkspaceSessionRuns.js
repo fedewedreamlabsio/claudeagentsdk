@@ -27,6 +27,9 @@ const convertToolEvent = (event) => ({
 
 const TOOL_EVENT_CAP = 20;
 const DEFAULT_MESSAGE_LIMIT = 50;
+const ACTIVE_RUN_STORAGE_KEY = 'workspace-active-runs';
+const storage =
+  typeof window !== 'undefined' ? window.localStorage : undefined;
 
 const sanitizeLimit = (value, fallback) => {
   const parsed = Number(value);
@@ -78,6 +81,52 @@ const normalizeOptions = (input) => {
 
 const isTerminalStatus = (status) => ['completed', 'error', 'cancelled'].includes(status);
 
+const readActiveRunMap = () => {
+  if (!storage) return {};
+  try {
+    const raw = storage.getItem(ACTIVE_RUN_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    return parsed;
+  } catch {
+    return {};
+  }
+};
+
+const writeActiveRunMap = (map) => {
+  if (!storage) return;
+  try {
+    storage.setItem(ACTIVE_RUN_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage failures
+  }
+};
+
+const loadActiveRun = (workspaceId) => {
+  if (!workspaceId) return null;
+  const map = readActiveRunMap();
+  const entry = map[workspaceId];
+  if (!entry || typeof entry !== 'object') return null;
+  if (!entry.runId) return null;
+  return entry;
+};
+
+const saveActiveRun = (workspaceId, data) => {
+  if (!workspaceId || !data) return;
+  const map = readActiveRunMap();
+  map[workspaceId] = data;
+  writeActiveRunMap(map);
+};
+
+const clearActiveRun = (workspaceId) => {
+  if (!workspaceId) return;
+  const map = readActiveRunMap();
+  if (!(workspaceId in map)) return;
+  delete map[workspaceId];
+  writeActiveRunMap(map);
+};
+
 const parseSseChunk = (chunk, onEvent) => {
   const parts = chunk.split('\n\n');
   const remainder = parts.pop() || '';
@@ -105,12 +154,18 @@ const parseSseChunk = (chunk, onEvent) => {
   return remainder;
 };
 
-async function streamEvents({ runId, token, onEvent }) {
-  const resp = await fetch(`${apiBase}/api/runs/${runId}/events`, {
+async function streamEvents({ runId, token, onEvent, after = 0, signal }) {
+  const url = new URL(`${apiBase}/api/runs/${runId}/events`);
+  if (after > 0) {
+    url.searchParams.set('after', String(after));
+  }
+
+  const resp = await fetch(url.toString(), {
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: 'text/event-stream',
     },
+    signal,
   });
 
   if (!resp.ok) {
@@ -168,6 +223,12 @@ export const useWorkspaceSession = (options) => {
   const flushTimerRef = useRef(null);
   const messageLimitRef = useRef(initialMessageLimit);
   const messageLimitStepRef = useRef(messageLimitStep);
+  const activeRunRef = useRef(null);
+  const lastEventSeqRef = useRef(0);
+  const lastStatusRef = useRef(null);
+  const streamAbortRef = useRef(null);
+  const streamingRef = useRef(false);
+  const reconnectAttemptsRef = useRef(0);
 
   const resumeSessionIdRef = useRef(resumeSessionId);
   const workspaceIdRef = useRef(workspaceId);
@@ -238,6 +299,37 @@ export const useWorkspaceSession = (options) => {
     }
   }, [currentSessionId]);
 
+  const abortStream = useCallback(() => {
+    if (streamAbortRef.current) {
+      streamAbortRef.current.abort();
+      streamAbortRef.current = null;
+    }
+  }, []);
+
+  const persistActiveRunState = useCallback((overrides = {}) => {
+    const workspaceKey = workspaceIdRef.current;
+    if (!workspaceKey || !activeRunRef.current) return;
+    const next = {
+      ...activeRunRef.current,
+      ...overrides,
+      lastSeq: lastEventSeqRef.current,
+      updatedAt: Date.now(),
+    };
+    activeRunRef.current = next;
+    saveActiveRun(workspaceKey, next);
+  }, []);
+
+  const clearActiveRunState = useCallback(() => {
+    const workspaceKey = workspaceIdRef.current;
+    activeRunRef.current = null;
+    lastEventSeqRef.current = 0;
+    lastStatusRef.current = null;
+    reconnectAttemptsRef.current = 0;
+    if (workspaceKey) {
+      clearActiveRun(workspaceKey);
+    }
+  }, []);
+
   const applyMessageCap = useCallback((nextMessages) => {
     const limit = messageLimitRef.current;
     if (!limit || nextMessages.length <= limit) return nextMessages;
@@ -246,6 +338,34 @@ export const useWorkspaceSession = (options) => {
 
   const pushMessage = useCallback((message) => {
     setMessages((prev) => applyMessageCap([...prev, message]));
+  }, [applyMessageCap]);
+
+  const refreshSessionDetail = useCallback(async (sessionId, { silent = false } = {}) => {
+    if (!sessionId) return;
+    if (!silent) {
+      setIsHistoryLoading(true);
+      setConnectionStatus((status) => (status === 'streaming' ? status : 'loading'));
+    }
+    try {
+      const { data } = await api.getSessionDetail(sessionId, {
+        message_limit: messageLimitRef.current,
+        tool_limit: TOOL_EVENT_CAP,
+      });
+      const nextMessages = data.messages.map(convertMessage);
+      setMessages(applyMessageCap(nextMessages));
+      setToolEvents(data.tool_events.map(convertToolEvent).slice(-TOOL_EVENT_CAP));
+      setHasMoreMessages(nextMessages.length >= messageLimitRef.current);
+      setTotalCostUsd(data.total_cost_usd || 0);
+      setConnectionStatus((status) => (status === 'streaming' ? status : 'ready'));
+    } catch (error) {
+      if (!silent) {
+        setConnectionStatus('error');
+      }
+    } finally {
+      if (!silent) {
+        setIsHistoryLoading(false);
+      }
+    }
   }, [applyMessageCap]);
 
   const flushPendingText = useCallback(() => {
@@ -287,6 +407,113 @@ export const useWorkspaceSession = (options) => {
     }, 120);
   }, [flushPendingText]);
 
+  const finalizeRun = useCallback((status, totalCostUsd) => {
+    flushPendingText();
+    setRunnerStatus(null);
+    setIsProcessing(false);
+    setConnectionStatus(status === 'completed' ? 'connected' : 'error');
+    if (typeof totalCostUsd === 'number') {
+      setTotalCostUsd(totalCostUsd);
+    }
+    setMessages((prev) =>
+      applyMessageCap(
+        prev.map((message, index) =>
+          index === prev.length - 1 && message.role === 'assistant'
+            ? { ...message, streaming: false }
+            : message,
+        ),
+      ),
+    );
+    clearActiveRunState();
+  }, [applyMessageCap, clearActiveRunState, flushPendingText]);
+
+  const handleRunEvent = useCallback((eventType, event) => {
+    const payload = event?.payload || {};
+    const seq = Number(event?.seq);
+    if (Number.isFinite(seq)) {
+      if (seq <= lastEventSeqRef.current) {
+        return;
+      }
+      lastEventSeqRef.current = seq;
+      persistActiveRunState();
+    }
+    reconnectAttemptsRef.current = 0;
+
+    if (eventType === 'text') {
+      const text = payload.content || '';
+      if (!text) return;
+      pendingTextRef.current += text;
+      scheduleFlush();
+      return;
+    }
+
+    if (eventType === 'log') {
+      const text = payload.content || '';
+      const trimmedText = text.trim();
+      if (!trimmedText) return;
+      setRunnerStatus(trimmedText);
+      return;
+    }
+
+    if (eventType === 'tool_event') {
+      const eventId = payload.event_id;
+      if (!eventId) return;
+      setToolEvents((prev) => {
+        const existing = prev.find((item) => item.id === eventId);
+        if (existing) {
+          const updated = prev.map((item) =>
+            item.id === eventId
+              ? {
+                  ...item,
+                  status: payload.status || item.status,
+                  input: payload.tool_input ?? item.input,
+                  output: payload.tool_output ?? item.output,
+                }
+              : item,
+          );
+          return updated.length > TOOL_EVENT_CAP ? updated.slice(-TOOL_EVENT_CAP) : updated;
+        }
+        const next = [
+          ...prev,
+          {
+            id: eventId,
+            toolName: payload.tool_name,
+            status: payload.status || 'running',
+            createdAt: new Date().toISOString(),
+            input: payload.tool_input,
+            output: payload.tool_output ?? null,
+          },
+        ];
+        return next.length > TOOL_EVENT_CAP ? next.slice(-TOOL_EVENT_CAP) : next;
+      });
+      return;
+    }
+
+    if (eventType === 'status') {
+      const statusValue = payload.status;
+      if (!statusValue) return;
+      lastStatusRef.current = statusValue;
+      if (payload.total_cost_usd != null) {
+        setTotalCostUsd(payload.total_cost_usd);
+      }
+      if (isTerminalStatus(statusValue)) {
+        finalizeRun(statusValue, payload.total_cost_usd);
+      }
+      return;
+    }
+
+    if (eventType === 'error') {
+      finalizeRun('error');
+      pushMessage({
+        id: `error-${Date.now()}`,
+        role: 'system',
+        content: payload.message || 'Runner failed.',
+        createdAt: new Date().toISOString(),
+        streaming: false,
+      });
+    }
+  }, [finalizeRun, persistActiveRunState, pushMessage, scheduleFlush]);
+
   useEffect(() => {
     return () => {
       if (flushTimerRef.current) {
@@ -295,6 +522,8 @@ export const useWorkspaceSession = (options) => {
       }
     };
   }, []);
+
+  useEffect(() => () => abortStream(), [abortStream]);
 
   useEffect(() => {
     if (!isSignedIn || !currentSessionId) {
@@ -349,6 +578,96 @@ export const useWorkspaceSession = (options) => {
     clearPersistedSessionId,
   ]);
 
+  const resumeActiveRun = useCallback(async ({ token: providedToken } = {}) => {
+    if (!activeRunRef.current || streamingRef.current) return;
+    if (!isSignedIn) return;
+
+    const authToken = providedToken || (await getToken());
+    if (!authToken) return;
+
+    streamingRef.current = true;
+    setConnectionStatus('streaming');
+    abortStream();
+    const controller = new AbortController();
+    streamAbortRef.current = controller;
+
+    const { runId, sessionId } = activeRunRef.current;
+
+    try {
+      await streamEvents({
+        runId,
+        token: authToken,
+        after: lastEventSeqRef.current,
+        signal: controller.signal,
+        onEvent: handleRunEvent,
+      });
+    } catch (error) {
+      if (controller.signal.aborted) {
+        streamingRef.current = false;
+        streamAbortRef.current = null;
+        return;
+      }
+    } finally {
+      streamingRef.current = false;
+      streamAbortRef.current = null;
+    }
+
+    if (lastStatusRef.current && isTerminalStatus(lastStatusRef.current)) {
+      return;
+    }
+
+    try {
+      const { data: run } = await api.getRun(runId);
+      if (run?.total_cost_usd != null) {
+        setTotalCostUsd(run.total_cost_usd);
+      }
+      if (run?.status && isTerminalStatus(run.status)) {
+        finalizeRun(run.status, run.total_cost_usd);
+        if (sessionId) {
+          await refreshSessionDetail(sessionId, { silent: true });
+        }
+        return;
+      }
+    } catch {
+      // ignore, we'll let the UI show disconnected
+    }
+
+    setConnectionStatus('disconnected');
+  }, [abortStream, finalizeRun, getToken, handleRunEvent, isSignedIn, refreshSessionDetail]);
+
+  useEffect(() => {
+    if (!workspaceId || !isSignedIn) return;
+    const stored = loadActiveRun(workspaceId);
+    if (!stored || stored.runId === activeRunRef.current?.runId) return;
+    activeRunRef.current = stored;
+    lastEventSeqRef.current = Number(stored.lastSeq) || 0;
+    setIsProcessing(true);
+    setConnectionStatus('streaming');
+    resumeActiveRun();
+  }, [workspaceId, isSignedIn, resumeActiveRun]);
+
+  useEffect(() => {
+    if (!workspaceId || !isSignedIn) return;
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        persistActiveRunState();
+        return;
+      }
+      if (document.visibilityState === 'visible') {
+        resumeActiveRun();
+      }
+    };
+    const handleOnline = () => {
+      resumeActiveRun();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [persistActiveRunState, resumeActiveRun, isSignedIn, workspaceId]);
+
   const loadOlderMessages = useCallback(() => {
     if (isHistoryLoading || !hasMoreMessages) return;
     setMessageLimit((prev) => prev + messageLimitStepRef.current);
@@ -381,6 +700,8 @@ export const useWorkspaceSession = (options) => {
     setConnectionStatus('streaming');
     setRunnerStatus(null);
     pendingTextRef.current = '';
+    lastStatusRef.current = null;
+    reconnectAttemptsRef.current = 0;
     if (flushTimerRef.current) {
       window.clearTimeout(flushTimerRef.current);
       flushTimerRef.current = null;
@@ -405,113 +726,23 @@ export const useWorkspaceSession = (options) => {
           setCurrentSessionId(run.workspace_session_id);
         }
 
-        let lastStatus = null;
-
-        await streamEvents({
+        activeRunRef.current = {
           runId: run.id,
-          token,
-          onEvent: (eventType, event) => {
-            const payload = event.payload || {};
+          sessionId: run.workspace_session_id || sessionIdForRun || null,
+          lastSeq: 0,
+        };
+        lastEventSeqRef.current = 0;
+        persistActiveRunState();
 
-            if (eventType === 'text') {
-              const text = payload.content || '';
-              if (!text) return;
-              pendingTextRef.current += text;
-              scheduleFlush();
-              return;
-            }
+        await resumeActiveRun({ token });
 
-            if (eventType === 'log') {
-              const text = payload.content || '';
-              const trimmedText = text.trim();
-              if (!trimmedText) return;
-              setRunnerStatus(trimmedText);
-              return;
-            }
-
-            if (eventType === 'tool_event') {
-              const eventId = payload.event_id;
-              if (!eventId) return;
-              setToolEvents((prev) => {
-                const existing = prev.find((item) => item.id === eventId);
-                if (existing) {
-                  const updated = prev.map((item) =>
-                    item.id === eventId
-                      ? {
-                          ...item,
-                          status: payload.status || item.status,
-                          input: payload.tool_input ?? item.input,
-                          output: payload.tool_output ?? item.output,
-                        }
-                      : item,
-                  );
-                  return updated.length > TOOL_EVENT_CAP ? updated.slice(-TOOL_EVENT_CAP) : updated;
-                }
-                const next = [
-                  ...prev,
-                  {
-                    id: eventId,
-                    toolName: payload.tool_name,
-                    status: payload.status || 'running',
-                    createdAt: new Date().toISOString(),
-                    input: payload.tool_input,
-                    output: payload.tool_output ?? null,
-                  },
-                ];
-                return next.length > TOOL_EVENT_CAP ? next.slice(-TOOL_EVENT_CAP) : next;
-              });
-              return;
-            }
-
-            if (eventType === 'status') {
-              const statusValue = payload.status;
-              if (!statusValue) return;
-              lastStatus = statusValue;
-              if (payload.total_cost_usd != null) {
-                setTotalCostUsd(payload.total_cost_usd);
-              }
-              if (isTerminalStatus(statusValue)) {
-                flushPendingText();
-                setRunnerStatus(null);
-                setIsProcessing(false);
-                setConnectionStatus(statusValue === 'completed' ? 'connected' : 'error');
-                setMessages((prev) =>
-                  applyMessageCap(
-                    prev.map((message, index) =>
-                      index === prev.length - 1 && message.role === 'assistant'
-                        ? { ...message, streaming: false }
-                        : message,
-                    ),
-                  ),
-                );
-              }
-            }
-
-            if (eventType === 'error') {
-              flushPendingText();
-              setRunnerStatus(null);
-              setIsProcessing(false);
-              setConnectionStatus('error');
-              pushMessage({
-                id: `error-${Date.now()}`,
-                role: 'system',
-                content: payload.message || 'Runner failed.',
-                createdAt: new Date().toISOString(),
-                streaming: false,
-              });
-            }
-          },
-        });
-
-        if (lastStatus && isTerminalStatus(lastStatus)) {
+        if (lastStatusRef.current && isTerminalStatus(lastStatusRef.current)) {
           return;
         }
-
-        setIsProcessing(false);
-        setConnectionStatus('error');
       } catch (error) {
         setIsProcessing(false);
         setConnectionStatus('error');
+        clearActiveRunState();
         pushMessage({
           id: `error-${Date.now()}`,
           role: 'system',
