@@ -287,25 +287,6 @@ export const useWorkspaceSession = (options) => {
   }, [resumeSessionId, currentSessionId]);
 
   useEffect(() => {
-    if (!workspaceId) {
-      setMessages([]);
-      setToolEvents([]);
-      setTotalCostUsd(0);
-      setIsProcessing(false);
-      setConnectionStatus('idle');
-      setRunnerStatus(null);
-      setHasMoreMessages(false);
-      setIsHistoryLoading(false);
-      lastFetchedKeyRef.current = null;
-      pendingTextRef.current = '';
-      if (flushTimerRef.current) {
-        window.clearTimeout(flushTimerRef.current);
-        flushTimerRef.current = null;
-      }
-    }
-  }, [workspaceId]);
-
-  useEffect(() => {
     if (!currentSessionId) {
       setMessages([]);
       setToolEvents([]);
@@ -348,6 +329,37 @@ export const useWorkspaceSession = (options) => {
       streamAbortRef.current = null;
     }
   }, [clearReconnectTimer, stopIdleMonitor]);
+
+  const resetLocalRunState = useCallback(() => {
+    abortStream();
+    streamingRef.current = false;
+    activeRunRef.current = null;
+    lastEventSeqRef.current = 0;
+    lastStatusRef.current = null;
+    lastEventAtRef.current = 0;
+    lastStatusPollAtRef.current = 0;
+    reconnectAttemptsRef.current = 0;
+  }, [abortStream]);
+
+  useEffect(() => {
+    resetLocalRunState();
+    if (!workspaceId) {
+      setMessages([]);
+      setToolEvents([]);
+      setTotalCostUsd(0);
+      setIsProcessing(false);
+      setConnectionStatus('idle');
+      setRunnerStatus(null);
+      setHasMoreMessages(false);
+      setIsHistoryLoading(false);
+      lastFetchedKeyRef.current = null;
+      pendingTextRef.current = '';
+      if (flushTimerRef.current) {
+        window.clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
+    }
+  }, [resetLocalRunState, workspaceId]);
 
   const scheduleReconnect = useCallback(() => {
     if (typeof window === 'undefined') return;
