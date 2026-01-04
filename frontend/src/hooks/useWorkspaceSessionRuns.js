@@ -31,6 +31,7 @@ const ACTIVE_RUN_STORAGE_KEY = 'workspace-active-runs';
 const IDLE_RECONNECT_MS = 30000;
 const IDLE_STATUS_CHECK_MS = 60000;
 const IDLE_CHECK_INTERVAL_MS = 5000;
+const MAX_SSE_BUFFER = 4 * 1024 * 1024;
 const storage =
   typeof window !== 'undefined' ? window.localStorage : undefined;
 
@@ -131,10 +132,11 @@ const clearActiveRun = (workspaceId) => {
 };
 
 const parseSseChunk = (chunk, onEvent) => {
-  const parts = chunk.split('\n\n');
-  const remainder = parts.pop() || '';
+  const parts = chunk.split(/\r?\n\r?\n/);
+  let remainder = parts.pop() || '';
   for (const rawEvent of parts) {
-    const lines = rawEvent.split('\n');
+    if (!rawEvent) continue;
+    const lines = rawEvent.split(/\r?\n/);
     let eventName = null;
     const dataLines = [];
     for (const line of lines) {
@@ -153,6 +155,9 @@ const parseSseChunk = (chunk, onEvent) => {
     } catch {
       // ignore
     }
+  }
+  if (remainder.length > MAX_SSE_BUFFER) {
+    remainder = remainder.slice(-MAX_SSE_BUFFER);
   }
   return remainder;
 };
