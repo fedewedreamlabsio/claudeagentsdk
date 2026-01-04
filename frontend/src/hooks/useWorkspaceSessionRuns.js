@@ -423,6 +423,16 @@ export const useWorkspaceSession = (options) => {
     }
   }, [applyMessageCap]);
 
+  const resetStaleRun = useCallback(async (sessionId) => {
+    clearActiveRunState();
+    setIsProcessing(false);
+    setRunnerStatus(null);
+    setConnectionStatus('ready');
+    if (sessionId) {
+      await refreshSessionDetail(sessionId, { silent: true });
+    }
+  }, [clearActiveRunState, refreshSessionDetail]);
+
   const flushPendingText = useCallback(() => {
     if (flushTimerRef.current) {
       window.clearTimeout(flushTimerRef.current);
@@ -671,7 +681,11 @@ export const useWorkspaceSession = (options) => {
     if (!isSignedIn) return;
 
     const authToken = providedToken || (await getToken());
-    if (!authToken) return;
+    if (!authToken) {
+      setConnectionStatus('disconnected');
+      scheduleReconnect();
+      return;
+    }
 
     streamingRef.current = true;
     setConnectionStatus('streaming');
@@ -681,6 +695,24 @@ export const useWorkspaceSession = (options) => {
 
     const { runId, sessionId } = activeRunRef.current;
     idleReconnectPendingRef.current = false;
+
+    try {
+      const { data: run } = await api.getRun(runId);
+      if (run?.status && isTerminalStatus(run.status)) {
+        finalizeRun(run.status, run.total_cost_usd);
+        if (sessionId) {
+          await refreshSessionDetail(sessionId, { silent: true });
+        }
+        return;
+      }
+    } catch (error) {
+      const statusCode = error?.response?.status;
+      if (statusCode === 404 || statusCode === 403) {
+        await resetStaleRun(sessionId);
+        return;
+      }
+    }
+
     startIdleMonitor(runId, sessionId);
 
     try {
@@ -738,6 +770,7 @@ export const useWorkspaceSession = (options) => {
     isSignedIn,
     markStreamActivity,
     refreshSessionDetail,
+    resetStaleRun,
     scheduleReconnect,
     startIdleMonitor,
     stopIdleMonitor,
