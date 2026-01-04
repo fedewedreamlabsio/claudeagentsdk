@@ -303,6 +303,7 @@ const WorkspacePageNew = () => {
     sendMessage,
     loadOlderMessages,
     reconnect,
+    syncNow,
     runnerStatus,
   } = useWorkspaceSession({
     workspaceId: canConnectSession ? singleWorkspaceId : null,
@@ -515,6 +516,7 @@ const WorkspacePageNew = () => {
                   isProcessing={isProcessing}
                   connectionStatus={connectionStatus}
                   onReconnect={reconnect}
+                  onSync={syncNow}
                   runnerStatus={runnerStatus}
                   onLoadOlder={loadOlderMessages}
                   hasMoreMessages={hasMoreMessages}

@@ -120,6 +120,7 @@ const ChatPanel = ({
   isProcessing,
   connectionStatus,
   onReconnect,
+  onSync = null,
   onLoadOlder = null,
   hasMoreMessages = false,
   isHistoryLoading = false,
@@ -228,18 +229,29 @@ const ChatPanel = ({
             <h2 className="text-sm font-medium text-slate-300">Conversation</h2>
             <p className="text-xs text-slate-500">Live collaboration with Claude</p>
           </div>
-          {(connectionStatus === 'disconnected' || connectionStatus === 'error') && (
-            <div className="flex items-center gap-3">
-              <span className="text-xs text-amber-400/90">Connection lost</span>
+          <div className="flex items-center gap-3">
+            {onSync && (
               <button
                 type="button"
-                onClick={onReconnect}
-                className="rounded-lg bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 transition-colors hover:bg-amber-500/20"
+                onClick={onSync}
+                className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-white/70 transition-colors hover:bg-white/10"
               >
-                Reconnect
+                Sync
               </button>
-            </div>
-          )}
+            )}
+            {(connectionStatus === 'disconnected' || connectionStatus === 'error') && (
+              <>
+                <span className="text-xs text-amber-400/90">Connection lost</span>
+                <button
+                  type="button"
+                  onClick={onReconnect}
+                  className="rounded-lg bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 transition-colors hover:bg-amber-500/20"
+                >
+                  Reconnect
+                </button>
+              </>
+            )}
+          </div>
         </div>
       )}
       <div

@@ -346,6 +346,25 @@ export const useWorkspaceSession = (options) => {
     setMessageLimit((prev) => prev + messageLimitStepRef.current);
   }, [isHistoryLoading, hasMoreMessages]);
 
+  const syncNow = useCallback(async () => {
+    if (!currentSessionId) return;
+    setConnectionStatus((status) => (status === 'streaming' ? status : 'loading'));
+    try {
+      const { data } = await api.getSessionDetail(currentSessionId, {
+        message_limit: messageLimitRef.current,
+        tool_limit: TOOL_EVENT_CAP,
+      });
+      const nextMessages = data.messages.map(convertMessage);
+      setMessages(applyMessageCap(nextMessages));
+      setToolEvents(data.tool_events.map(convertToolEvent).slice(-TOOL_EVENT_CAP));
+      setHasMoreMessages(nextMessages.length >= messageLimitRef.current);
+      setTotalCostUsd(data.total_cost_usd || 0);
+      setConnectionStatus((status) => (status === 'streaming' ? status : 'ready'));
+    } catch {
+      setConnectionStatus('error');
+    }
+  }, [applyMessageCap, currentSessionId]);
+
   useEffect(() => {
     const awaitingKey = requireUserApiKey && (!userKeyStatusReady || !userHasKey);
 
@@ -622,6 +641,7 @@ export const useWorkspaceSession = (options) => {
     totalCostUsd,
     sendMessage,
     loadOlderMessages,
+    syncNow,
     reconnect: () => {
       retryCountRef.current = 0;
       clearReconnectTimer();

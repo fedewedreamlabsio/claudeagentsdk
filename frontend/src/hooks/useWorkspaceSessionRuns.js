@@ -29,7 +29,7 @@ const TOOL_EVENT_CAP = 20;
 const DEFAULT_MESSAGE_LIMIT = 50;
 const ACTIVE_RUN_STORAGE_KEY = 'workspace-active-runs';
 const IDLE_RECONNECT_MS = 30000;
-const IDLE_STATUS_CHECK_MS = 60000;
+const IDLE_STATUS_CHECK_MS = 20000;
 const IDLE_CHECK_INTERVAL_MS = 5000;
 const MAX_SSE_BUFFER = 4 * 1024 * 1024;
 const storage =
@@ -249,6 +249,8 @@ export const useWorkspaceSession = (options) => {
   const resumeActiveRunRef = useRef(null);
   const idleTimerRef = useRef(null);
   const lastStreamActivityRef = useRef(0);
+  const lastEventAtRef = useRef(0);
+  const lastStatusPollAtRef = useRef(0);
   const idleStatusCheckRef = useRef(false);
   const idleReconnectPendingRef = useRef(false);
 
@@ -382,6 +384,8 @@ export const useWorkspaceSession = (options) => {
     activeRunRef.current = null;
     lastEventSeqRef.current = 0;
     lastStatusRef.current = null;
+    lastEventAtRef.current = 0;
+    lastStatusPollAtRef.current = 0;
     reconnectAttemptsRef.current = 0;
     clearReconnectTimer();
     stopIdleMonitor();
@@ -500,6 +504,7 @@ export const useWorkspaceSession = (options) => {
   const handleRunEvent = useCallback((eventType, event) => {
     const payload = event?.payload || {};
     lastStreamActivityRef.current = Date.now();
+    lastEventAtRef.current = Date.now();
     const seq = Number(event?.seq);
     if (Number.isFinite(seq)) {
       if (seq <= lastEventSeqRef.current) {
@@ -570,6 +575,10 @@ export const useWorkspaceSession = (options) => {
       }
       if (isTerminalStatus(statusValue)) {
         finalizeRun(statusValue, payload.total_cost_usd);
+        const sessionId = activeRunRef.current?.sessionId;
+        if (sessionId) {
+          refreshSessionDetail(sessionId, { silent: true });
+        }
       }
       return;
     }
@@ -584,17 +593,34 @@ export const useWorkspaceSession = (options) => {
         streaming: false,
       });
     }
-  }, [clearReconnectTimer, finalizeRun, persistActiveRunState, pushMessage, scheduleFlush]);
+  }, [
+    clearReconnectTimer,
+    finalizeRun,
+    persistActiveRunState,
+    pushMessage,
+    refreshSessionDetail,
+    scheduleFlush,
+  ]);
 
   const startIdleMonitor = useCallback((runId, sessionId) => {
     stopIdleMonitor();
     if (typeof window === 'undefined') return;
     markStreamActivity();
+    lastEventAtRef.current = Date.now();
+    lastStatusPollAtRef.current = Date.now();
     idleTimerRef.current = window.setInterval(async () => {
       if (!activeRunRef.current || !streamingRef.current) return;
-      const idleMs = Date.now() - lastStreamActivityRef.current;
-      if (idleMs >= IDLE_STATUS_CHECK_MS && !idleStatusCheckRef.current) {
+      const now = Date.now();
+      const streamIdleMs = now - lastStreamActivityRef.current;
+      const eventIdleMs = now - lastEventAtRef.current;
+      const pollIdleMs = now - lastStatusPollAtRef.current;
+      if (
+        eventIdleMs >= IDLE_STATUS_CHECK_MS
+        && pollIdleMs >= IDLE_STATUS_CHECK_MS
+        && !idleStatusCheckRef.current
+      ) {
         idleStatusCheckRef.current = true;
+        lastStatusPollAtRef.current = now;
         try {
           const { data: run } = await api.getRun(runId);
           if (run?.status && isTerminalStatus(run.status)) {
@@ -610,7 +636,7 @@ export const useWorkspaceSession = (options) => {
           idleStatusCheckRef.current = false;
         }
       }
-      if (idleMs >= IDLE_RECONNECT_MS && !idleReconnectPendingRef.current) {
+      if (streamIdleMs >= IDLE_RECONNECT_MS && !idleReconnectPendingRef.current) {
         idleReconnectPendingRef.current = true;
         streamAbortRef.current?.abort();
       }
@@ -848,6 +874,72 @@ export const useWorkspaceSession = (options) => {
     setMessageLimit((prev) => prev + messageLimitStepRef.current);
   }, [isHistoryLoading, hasMoreMessages]);
 
+  const syncNow = useCallback(async () => {
+    if (!isSignedIn) return;
+    const sessionId =
+      activeRunRef.current?.sessionId
+      || currentSessionId
+      || resumeSessionIdRef.current
+      || null;
+    const runId = activeRunRef.current?.runId;
+    if (!sessionId && !runId) return;
+
+    if (runId) {
+      try {
+        const { data: run } = await api.getRun(runId);
+        if (run?.total_cost_usd != null) {
+          setTotalCostUsd(run.total_cost_usd);
+        }
+        if (run?.status && isTerminalStatus(run.status)) {
+          finalizeRun(run.status, run.total_cost_usd);
+          if (sessionId) {
+            await refreshSessionDetail(sessionId, { silent: true });
+          }
+          return;
+        }
+        if (sessionId && run?.status === 'running') {
+          const { data: detail } = await api.getSessionDetail(sessionId, {
+            message_limit: 1,
+            tool_limit: 1,
+          });
+          const latestMessage = detail?.messages?.[detail.messages.length - 1];
+          const latestTime = Date.parse(latestMessage?.created_at || '');
+          const runAnchor = Date.parse(run?.started_at || run?.created_at || '');
+          if (
+            latestMessage?.role === 'assistant'
+            && Number.isFinite(latestTime)
+            && Number.isFinite(runAnchor)
+            && latestTime >= runAnchor
+          ) {
+            await resetStaleRun(sessionId);
+            return;
+          }
+        }
+      } catch (error) {
+        const statusCode = error?.response?.status;
+        if ((statusCode === 404 || statusCode === 403) && sessionId) {
+          await resetStaleRun(sessionId);
+          return;
+        }
+      }
+    }
+
+    if (sessionId) {
+      await refreshSessionDetail(sessionId, { silent: true });
+    }
+
+    if (activeRunRef.current && !streamingRef.current) {
+      resumeActiveRun();
+    }
+  }, [
+    currentSessionId,
+    finalizeRun,
+    isSignedIn,
+    refreshSessionDetail,
+    resetStaleRun,
+    resumeActiveRun,
+  ]);
+
   const sendMessage = (content) => {
     const trimmed = content.trim();
     if (!trimmed) return false;
@@ -942,6 +1034,7 @@ export const useWorkspaceSession = (options) => {
     totalCostUsd,
     sendMessage,
     loadOlderMessages,
+    syncNow,
     reconnect: () => {
       if (typeof window !== 'undefined' && window.location) {
         window.location.reload();
