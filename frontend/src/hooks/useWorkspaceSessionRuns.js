@@ -696,8 +696,10 @@ export const useWorkspaceSession = (options) => {
     const { runId, sessionId } = activeRunRef.current;
     idleReconnectPendingRef.current = false;
 
+    let runSnapshot = null;
     try {
       const { data: run } = await api.getRun(runId);
+      runSnapshot = run;
       if (run?.status && isTerminalStatus(run.status)) {
         finalizeRun(run.status, run.total_cost_usd);
         if (sessionId) {
@@ -710,6 +712,29 @@ export const useWorkspaceSession = (options) => {
       if (statusCode === 404 || statusCode === 403) {
         await resetStaleRun(sessionId);
         return;
+      }
+    }
+
+    if (sessionId && runSnapshot?.status === 'running') {
+      try {
+        const { data: detail } = await api.getSessionDetail(sessionId, {
+          message_limit: 1,
+          tool_limit: 1,
+        });
+        const latestMessage = detail?.messages?.[detail.messages.length - 1];
+        const latestTime = Date.parse(latestMessage?.created_at || '');
+        const runAnchor = Date.parse(runSnapshot?.started_at || runSnapshot?.created_at || '');
+        if (
+          latestMessage?.role === 'assistant'
+          && Number.isFinite(latestTime)
+          && Number.isFinite(runAnchor)
+          && latestTime >= runAnchor
+        ) {
+          await resetStaleRun(sessionId);
+          return;
+        }
+      } catch {
+        // ignore and continue streaming
       }
     }
 
