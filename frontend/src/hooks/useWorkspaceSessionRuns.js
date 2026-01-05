@@ -27,11 +27,13 @@ const convertToolEvent = (event) => ({
 
 const TOOL_EVENT_CAP = 20;
 const DEFAULT_MESSAGE_LIMIT = 50;
+const MAX_MESSAGE_LIMIT = 500;
 const ACTIVE_RUN_STORAGE_KEY = 'workspace-active-runs';
 const IDLE_RECONNECT_MS = 30000;
 const IDLE_STATUS_CHECK_MS = 20000;
 const IDLE_CHECK_INTERVAL_MS = 5000;
 const MAX_SSE_BUFFER = 4 * 1024 * 1024;
+const MAX_RECONNECT_ATTEMPTS = 10;
 const storage =
   typeof window !== 'undefined' ? window.localStorage : undefined;
 
@@ -157,7 +159,10 @@ const parseSseChunk = (chunk, onEvent) => {
     }
   }
   if (remainder.length > MAX_SSE_BUFFER) {
-    remainder = remainder.slice(-MAX_SSE_BUFFER);
+    // Buffer overflow indicates catastrophically malformed SSE data.
+    // Clear entirely rather than keeping unparseable fragments.
+    console.warn('[SSE] Buffer overflow, clearing', remainder.length, 'bytes');
+    return '';
   }
   return remainder;
 };
@@ -343,21 +348,21 @@ export const useWorkspaceSession = (options) => {
 
   useEffect(() => {
     resetLocalRunState();
-    if (!workspaceId) {
-      setMessages([]);
-      setToolEvents([]);
-      setTotalCostUsd(0);
-      setIsProcessing(false);
-      setConnectionStatus('idle');
-      setRunnerStatus(null);
-      setHasMoreMessages(false);
-      setIsHistoryLoading(false);
-      lastFetchedKeyRef.current = null;
-      pendingTextRef.current = '';
-      if (flushTimerRef.current) {
-        window.clearTimeout(flushTimerRef.current);
-        flushTimerRef.current = null;
-      }
+    // Always reset UI state when workspace changes (including switching between workspaces)
+    // The active run loading effect will set isProcessing back to true if needed
+    setMessages([]);
+    setToolEvents([]);
+    setTotalCostUsd(0);
+    setIsProcessing(false);
+    setConnectionStatus(workspaceId ? 'loading' : 'idle');
+    setRunnerStatus(null);
+    setHasMoreMessages(false);
+    setIsHistoryLoading(false);
+    lastFetchedKeyRef.current = null;
+    pendingTextRef.current = '';
+    if (flushTimerRef.current) {
+      window.clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
     }
   }, [resetLocalRunState, workspaceId]);
 
@@ -723,6 +728,14 @@ export const useWorkspaceSession = (options) => {
     if (!activeRunRef.current || streamingRef.current) return;
     if (!isSignedIn) return;
 
+    // Give up after too many failed reconnect attempts
+    if (reconnectAttemptsRef.current >= MAX_RECONNECT_ATTEMPTS) {
+      console.warn('[Runner] Max reconnect attempts reached, clearing stale run');
+      const sessionId = activeRunRef.current?.sessionId;
+      await resetStaleRun(sessionId);
+      return;
+    }
+
     const authToken = providedToken || (await getToken());
     if (!authToken) {
       setConnectionStatus('disconnected');
@@ -852,12 +865,55 @@ export const useWorkspaceSession = (options) => {
     if (!workspaceId || !isSignedIn) return;
     const stored = loadActiveRun(workspaceId);
     if (!stored || stored.runId === activeRunRef.current?.runId) return;
-    activeRunRef.current = stored;
-    lastEventSeqRef.current = Number(stored.lastSeq) || 0;
-    setIsProcessing(true);
-    setConnectionStatus('streaming');
-    resumeActiveRun();
-  }, [workspaceId, isSignedIn, resumeActiveRun]);
+
+    // Don't set isProcessing until we verify the run is actually still running
+    let cancelled = false;
+    const currentWorkspaceId = workspaceId;
+
+    (async () => {
+      try {
+        const { data: run } = await api.getRun(stored.runId);
+        if (cancelled) return;
+
+        if (run?.status && isTerminalStatus(run.status)) {
+          // Run already completed - just load final state
+          clearActiveRun(currentWorkspaceId);
+          if (stored.sessionId) {
+            await refreshSessionDetail(stored.sessionId, { silent: true });
+          }
+          setConnectionStatus('ready');
+          return;
+        }
+
+        // Run is actually still running - now set processing and resume
+        activeRunRef.current = stored;
+        lastEventSeqRef.current = Number(stored.lastSeq) || 0;
+        setIsProcessing(true);
+        setConnectionStatus('streaming');
+        resumeActiveRunRef.current?.();
+      } catch (error) {
+        if (cancelled) return;
+        const statusCode = error?.response?.status;
+        if (statusCode === 404 || statusCode === 403) {
+          // Run doesn't exist or not authorized - clear stale state
+          clearActiveRun(currentWorkspaceId);
+          if (stored.sessionId) {
+            await refreshSessionDetail(stored.sessionId, { silent: true });
+          }
+          setConnectionStatus('ready');
+        } else {
+          // Backend unreachable - clear stale state and show error
+          console.warn('[Runner] Cannot verify run status, clearing stale state');
+          clearActiveRun(currentWorkspaceId);
+          setConnectionStatus('error');
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId, isSignedIn, refreshSessionDetail]);
 
   useEffect(() => {
     if (!workspaceId || !isSignedIn) return;
@@ -867,11 +923,12 @@ export const useWorkspaceSession = (options) => {
         return;
       }
       if (document.visibilityState === 'visible') {
-        resumeActiveRun();
+        // Use ref to avoid re-registering listeners when resumeActiveRun changes
+        resumeActiveRunRef.current?.();
       }
     };
     const handleOnline = () => {
-      resumeActiveRun();
+      resumeActiveRunRef.current?.();
     };
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('online', handleOnline);
@@ -879,11 +936,11 @@ export const useWorkspaceSession = (options) => {
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('online', handleOnline);
     };
-  }, [persistActiveRunState, resumeActiveRun, isSignedIn, workspaceId]);
+  }, [persistActiveRunState, isSignedIn, workspaceId]);
 
   const loadOlderMessages = useCallback(() => {
     if (isHistoryLoading || !hasMoreMessages) return;
-    setMessageLimit((prev) => prev + messageLimitStepRef.current);
+    setMessageLimit((prev) => Math.min(prev + messageLimitStepRef.current, MAX_MESSAGE_LIMIT));
   }, [isHistoryLoading, hasMoreMessages]);
 
   const syncNow = useCallback(async () => {
@@ -929,10 +986,15 @@ export const useWorkspaceSession = (options) => {
         }
       } catch (error) {
         const statusCode = error?.response?.status;
-        if ((statusCode === 404 || statusCode === 403) && sessionId) {
+        if (statusCode === 404 || statusCode === 403) {
+          // Run doesn't exist - clear stale state
           await resetStaleRun(sessionId);
           return;
         }
+        // Backend unreachable - clear stale state rather than staying stuck
+        console.warn('[Sync] Cannot verify run status, clearing stale state');
+        await resetStaleRun(sessionId);
+        return;
       }
     }
 
