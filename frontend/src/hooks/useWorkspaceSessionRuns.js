@@ -963,6 +963,19 @@ export const useWorkspaceSession = (options) => {
       || resumeSessionIdRef.current
       || null;
     const runId = activeRunRef.current?.runId;
+
+    // If isProcessing is true but we have no runId, force clear the stuck state
+    if (!runId && isProcessing) {
+      console.warn('[Sync] No active run but isProcessing=true, forcing reset');
+      setIsProcessing(false);
+      setRunnerStatus(null);
+      setConnectionStatus('ready');
+      if (sessionId) {
+        await refreshSessionDetail(sessionId, { silent: true });
+      }
+      return;
+    }
+
     if (!sessionId && !runId) return;
 
     if (runId) {
@@ -1020,6 +1033,7 @@ export const useWorkspaceSession = (options) => {
   }, [
     currentSessionId,
     finalizeRun,
+    isProcessing,
     isSignedIn,
     refreshSessionDetail,
     resetStaleRun,
