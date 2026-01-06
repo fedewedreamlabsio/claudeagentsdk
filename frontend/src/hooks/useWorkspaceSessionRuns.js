@@ -502,7 +502,8 @@ export const useWorkspaceSession = (options) => {
     flushPendingText();
     setRunnerStatus(null);
     setIsProcessing(false);
-    setConnectionStatus(status === 'completed' ? 'connected' : 'error');
+    // Always set 'ready' - user should be able to send new messages regardless of run outcome
+    setConnectionStatus('ready');
     if (typeof totalCostUsd === 'number') {
       setTotalCostUsd(totalCostUsd);
     }
@@ -591,8 +592,9 @@ export const useWorkspaceSession = (options) => {
         setTotalCostUsd(payload.total_cost_usd);
       }
       if (isTerminalStatus(statusValue)) {
-        finalizeRun(statusValue, payload.total_cost_usd);
+        // Capture sessionId before finalizeRun clears activeRunRef
         const sessionId = activeRunRef.current?.sessionId;
+        finalizeRun(statusValue, payload.total_cost_usd);
         if (sessionId) {
           refreshSessionDetail(sessionId, { silent: true });
         }
@@ -902,10 +904,20 @@ export const useWorkspaceSession = (options) => {
           }
           setConnectionStatus('ready');
         } else {
-          // Backend unreachable - clear stale state and show error
+          // Backend unreachable - clear stale state but try to load session
           console.warn('[Runner] Cannot verify run status, clearing stale state');
           clearActiveRun(currentWorkspaceId);
-          setConnectionStatus('error');
+          // Try to load session anyway - run might have completed
+          if (stored.sessionId) {
+            try {
+              await refreshSessionDetail(stored.sessionId, { silent: true });
+              setConnectionStatus('ready');
+            } catch {
+              setConnectionStatus('error');
+            }
+          } else {
+            setConnectionStatus('ready');
+          }
         }
       }
     })();
@@ -1082,7 +1094,8 @@ export const useWorkspaceSession = (options) => {
         }
       } catch (error) {
         setIsProcessing(false);
-        setConnectionStatus('error');
+        // Set 'ready' so user can retry sending - error is shown in message
+        setConnectionStatus('ready');
         clearActiveRunState();
         pushMessage({
           id: `error-${Date.now()}`,
