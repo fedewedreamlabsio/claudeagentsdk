@@ -158,6 +158,14 @@ def _ensure_workspace_prompt_columns() -> None:
             connection.execute(
                 text(f"ALTER TABLE workspaces ADD COLUMN system_prompt_custom {column_type}")
             )
+        if "model" not in columns:
+            connection.execute(
+                text(f"ALTER TABLE workspaces ADD COLUMN model {column_type}")
+            )
+        if "thinking_budget" not in columns:
+            connection.execute(
+                text("ALTER TABLE workspaces ADD COLUMN thinking_budget INTEGER")
+            )
 
 
 def get_session() -> Generator:

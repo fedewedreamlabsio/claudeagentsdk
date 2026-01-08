@@ -377,16 +377,32 @@ def update_workspace_settings(
     if not workspace or workspace.owner_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
 
-    if payload.system_prompt_mode is not None:
-        workspace.system_prompt_mode = payload.system_prompt_mode
+    fields_set = payload.model_fields_set
+    if "system_prompt_mode" in fields_set:
+        workspace.system_prompt_mode = payload.system_prompt_mode or "default"
 
-    if payload.system_prompt_append is not None:
-        append_value = payload.system_prompt_append.strip()
+    if "system_prompt_append" in fields_set:
+        append_value = (payload.system_prompt_append or "").strip()
         workspace.system_prompt_append = append_value or None
 
-    if payload.system_prompt_custom is not None:
-        custom_value = payload.system_prompt_custom.strip()
+    if "system_prompt_custom" in fields_set:
+        custom_value = (payload.system_prompt_custom or "").strip()
         workspace.system_prompt_custom = custom_value or None
+
+    if "model" in fields_set:
+        model_value = (payload.model or "").strip()
+        workspace.model = model_value or None
+
+    if "thinking_budget" in fields_set:
+        if payload.thinking_budget is None:
+            workspace.thinking_budget = None
+        elif payload.thinking_budget <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Thinking budget must be a positive number",
+            )
+        else:
+            workspace.thinking_budget = payload.thinking_budget
 
     if workspace.system_prompt_mode == "custom" and not workspace.system_prompt_custom:
         raise HTTPException(
@@ -1069,4 +1085,6 @@ def _to_workspace_settings_read(workspace: Workspace) -> WorkspaceSettingsRead:
         system_prompt_mode=mode,
         system_prompt_append=workspace.system_prompt_append or None,
         system_prompt_custom=workspace.system_prompt_custom or None,
+        model=workspace.model or None,
+        thinking_budget=workspace.thinking_budget,
     )

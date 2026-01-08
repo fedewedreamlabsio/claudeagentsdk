@@ -70,12 +70,16 @@ class WorkspaceSettingsRead(BaseModel):
     system_prompt_mode: Literal["default", "append", "custom"]
     system_prompt_append: Optional[str] = None
     system_prompt_custom: Optional[str] = None
+    model: Optional[str] = None
+    thinking_budget: Optional[int] = None
 
 
 class WorkspaceSettingsUpdate(BaseModel):
     system_prompt_mode: Optional[Literal["default", "append", "custom"]] = None
     system_prompt_append: Optional[str] = None
     system_prompt_custom: Optional[str] = None
+    model: Optional[str] = None
+    thinking_budget: Optional[int] = None
 
 
 class WorkspaceFileRead(BaseModel):

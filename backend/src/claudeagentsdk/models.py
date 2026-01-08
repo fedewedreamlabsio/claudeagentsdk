@@ -70,6 +70,8 @@ class Workspace(TimestampMixin, table=True):
     system_prompt_mode: str = Field(default="default", max_length=20)
     system_prompt_append: Optional[str] = Field(default=None)
     system_prompt_custom: Optional[str] = Field(default=None)
+    model: Optional[str] = Field(default=None, max_length=100)
+    thinking_budget: Optional[int] = Field(default=None)
 
     owner: Optional[User] = Relationship(back_populates="workspaces")
     files: List["WorkspaceFile"] = Relationship(back_populates="workspace", sa_relationship_kwargs={"cascade": "all, delete-orphan"})

@@ -9,6 +9,8 @@ vi.mock('../../api/client.js', () => ({
         system_prompt_mode: 'default',
         system_prompt_append: null,
         system_prompt_custom: null,
+        model: null,
+        thinking_budget: null,
       },
     }),
     updateWorkspaceSettings: vi.fn().mockResolvedValue({ data: {} }),
@@ -57,6 +59,8 @@ describe('WorkspacePersonalizationPanel', () => {
         system_prompt_mode: 'append',
         system_prompt_append: 'Use bullet points.',
         system_prompt_custom: null,
+        model: null,
+        thinking_budget: null,
       });
     });
   });

@@ -14,9 +14,11 @@ SECRET_PATTERN = re.compile(r"\$\{secret:([a-z0-9][a-z0-9\-]{0,63})\}")
 ENV_KEY_PREFIX = "CLOUD_"
 ENV_KEY_RESERVED = {
     "ANTHROPIC_API_KEY",
+    "ANTHROPIC_MODEL",
     "HOME",
     "LANG",
     "LC_ALL",
+    "MAX_THINKING_TOKENS",
     "MCP_SECRETS_JSON",
     "NODE_ENV",
     "PATH",

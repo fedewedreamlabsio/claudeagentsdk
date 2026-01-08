@@ -25,10 +25,17 @@ const normalizeTextValue = (value) => {
   return trimmed || '';
 };
 
+const normalizeNumberValue = (value) => {
+  if (value === null || value === undefined) return '';
+  return String(value);
+};
+
 const WorkspacePersonalizationPanel = ({ workspaceId }) => {
   const [mode, setMode] = useState('default');
   const [appendText, setAppendText] = useState('');
   const [customText, setCustomText] = useState('');
+  const [model, setModel] = useState('');
+  const [thinkingBudget, setThinkingBudget] = useState('');
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const noticeTimerRef = useRef(null);
@@ -48,6 +55,8 @@ const WorkspacePersonalizationPanel = ({ workspaceId }) => {
     setMode(settings.system_prompt_mode || 'default');
     setAppendText(normalizeTextValue(settings.system_prompt_append));
     setCustomText(normalizeTextValue(settings.system_prompt_custom));
+    setModel(normalizeTextValue(settings.model));
+    setThinkingBudget(normalizeNumberValue(settings.thinking_budget));
   }, [settings]);
 
   const scheduleNotice = (message) => {
@@ -86,6 +95,18 @@ const WorkspacePersonalizationPanel = ({ workspaceId }) => {
     event.preventDefault();
     const trimmedAppend = appendText.trim();
     const trimmedCustom = customText.trim();
+    const trimmedModel = model.trim();
+    const trimmedThinking = thinkingBudget.trim();
+    let parsedThinkingBudget = null;
+
+    if (trimmedThinking) {
+      const parsed = Number.parseInt(trimmedThinking, 10);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        setError('Thinking budget must be a positive number.');
+        return;
+      }
+      parsedThinkingBudget = parsed;
+    }
 
     if (mode === 'custom' && !trimmedCustom) {
       setError('Custom prompt is required.');
@@ -97,6 +118,8 @@ const WorkspacePersonalizationPanel = ({ workspaceId }) => {
       system_prompt_mode: mode,
       system_prompt_append: trimmedAppend || null,
       system_prompt_custom: trimmedCustom || null,
+      model: trimmedModel || null,
+      thinking_budget: parsedThinkingBudget,
     });
   };
 
@@ -115,8 +138,45 @@ const WorkspacePersonalizationPanel = ({ workspaceId }) => {
       <div className="space-y-4 px-5 py-4">
         <form className="space-y-4" onSubmit={handleSubmit}>
           <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/60">
-            System prompts are saved per workspace. Default mode uses Claude Code
-            and keeps tool instructions intact.
+            System prompts, model, and thinking budget are saved per workspace.
+            Default mode uses Claude Code and keeps tool instructions intact.
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-white/60">
+                Model (optional)
+              </label>
+              <input
+                type="text"
+                value={model}
+                onChange={(event) => setModel(event.target.value)}
+                placeholder="Claude model id"
+                className="w-full rounded-xl glass-subtle px-3 py-2 text-sm text-white/90 placeholder:text-white/30 transition-colors focus:bg-white/[0.06] focus:outline-none"
+              />
+              <p className="text-xs text-white/40">
+                Leave blank to use the default model.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-white/60">
+                Thinking budget (optional)
+              </label>
+              <input
+                type="number"
+                min="1"
+                step="1"
+                inputMode="numeric"
+                value={thinkingBudget}
+                onChange={(event) => setThinkingBudget(event.target.value)}
+                placeholder="Max thinking tokens"
+                className="w-full rounded-xl glass-subtle px-3 py-2 text-sm text-white/90 placeholder:text-white/30 transition-colors focus:bg-white/[0.06] focus:outline-none"
+              />
+              <p className="text-xs text-white/40">
+                Higher numbers allow longer reasoning.
+              </p>
+            </div>
           </div>
 
           <div className="space-y-3">

@@ -54,12 +54,16 @@ async def test_workspace_settings_roundtrip():
         assert data["system_prompt_mode"] == "default"
         assert data["system_prompt_append"] is None
         assert data["system_prompt_custom"] is None
+        assert data["model"] is None
+        assert data["thinking_budget"] is None
 
         update_resp = await client.patch(
             f"/api/workspaces/{workspace_id}/settings",
             json={
                 "system_prompt_mode": "append",
                 "system_prompt_append": "Be brief.",
+                "model": "claude-sonnet",
+                "thinking_budget": 512,
             },
             headers=headers,
         )
@@ -67,6 +71,8 @@ async def test_workspace_settings_roundtrip():
         updated = update_resp.json()
         assert updated["system_prompt_mode"] == "append"
         assert updated["system_prompt_append"] == "Be brief."
+        assert updated["model"] == "claude-sonnet"
+        assert updated["thinking_budget"] == 512
 
         invalid_resp = await client.patch(
             f"/api/workspaces/{workspace_id}/settings",
