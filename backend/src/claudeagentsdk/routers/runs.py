@@ -274,9 +274,9 @@ def get_run_env_internal(
             env["SYSTEM_PROMPT_APPEND"] = workspace.system_prompt_append
         if workspace.system_prompt_custom:
             env["SYSTEM_PROMPT_CUSTOM"] = workspace.system_prompt_custom
-        if workspace.model:
+        if getattr(workspace, 'model', None):
             env["ANTHROPIC_MODEL"] = workspace.model.strip()
-        if workspace.thinking_budget is not None:
+        if getattr(workspace, 'thinking_budget', None) is not None:
             env["MAX_THINKING_TOKENS"] = str(workspace.thinking_budget)
     env["SYSTEM_PROMPT_MODE"] = prompt_mode
 
