@@ -445,16 +445,13 @@ async function main() {
   const plugins = await listPluginPaths();
 
   await setStatus('running');
+  await postEvents([{ type: 'log', payload: { content: 'Sandbox hydrated. Starting agent...\n' } }]);
 
-  // Log system prompt configuration for debugging
-  const promptConfigParts = ['Prompt mode: ' + (SYSTEM_PROMPT_MODE || 'default')];
-  if (SYSTEM_PROMPT_APPEND) {
-    promptConfigParts.push('Append: ' + SYSTEM_PROMPT_APPEND.slice(0, 100) + (SYSTEM_PROMPT_APPEND.length > 100 ? '...' : ''));
-  }
-  if (SYSTEM_PROMPT_CUSTOM) {
-    promptConfigParts.push('Custom prompt configured');
-  }
-  await postEvents([{ type: 'log', payload: { content: 'Sandbox hydrated. ' + promptConfigParts.join('. ') + '\n' } }]);
+  const systemPromptConfig = buildSystemPrompt(
+    SYSTEM_PROMPT_MODE,
+    SYSTEM_PROMPT_APPEND,
+    SYSTEM_PROMPT_CUSTOM,
+  );
 
   const q = query({
     prompt: PROMPT,
@@ -470,11 +467,8 @@ async function main() {
         ...envVars,
         HOME: homeDir,
       },
-      systemPrompt: buildSystemPrompt(
-        SYSTEM_PROMPT_MODE,
-        SYSTEM_PROMPT_APPEND,
-        SYSTEM_PROMPT_CUSTOM,
-      ),
+      systemPrompt: systemPromptConfig,
+      settingSources: ['project'],  // Load CLAUDE.md from workspace
       tools: { type: 'preset', preset: 'claude_code' },
       hooks: {
         PreToolUse: [{
