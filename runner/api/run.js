@@ -371,10 +371,10 @@ function formatCompactMessage(meta) {
   const parts = [];
   parts.push('Compaction completed.');
   if (preTokens) {
-    parts.push(`Previous tokens: ${preTokens}.`);
+    parts.push('Previous tokens: ' + preTokens + '.');
   }
   if (trigger) {
-    parts.push(`Trigger: ${trigger}.`);
+    parts.push('Trigger: ' + trigger + '.');
   }
   return parts.join(' ');
 }
@@ -556,7 +556,7 @@ async function main() {
 
   if (IS_SLASH_COMMAND && !assistantText.trim() && !hasCommandFeedback) {
     await postSystemEvent({
-      content: `Command ${SLASH_COMMAND} completed.`,
+      content: 'Command ' + SLASH_COMMAND + ' completed.',
       command: SLASH_COMMAND,
     });
   }
