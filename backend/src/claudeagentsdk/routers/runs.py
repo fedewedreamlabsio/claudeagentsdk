@@ -85,17 +85,27 @@ def _allocate_event_seqs(session: Session, run_id: UUID, count: int) -> tuple[in
 def _dispatch_run(run_id: UUID) -> None:
     settings = get_settings()
     if not settings.runner_dispatch_url or not settings.runner_invoke_token:
+        logger.warning("Runner dispatch URL or token not configured, run %s will not be dispatched", run_id)
         return
 
     try:
-        httpx.post(
+        response = httpx.post(
             settings.runner_dispatch_url,
             json={"runId": str(run_id)},
             headers={"X-Runner-Invoke-Token": settings.runner_invoke_token},
             timeout=10.0,
         )
-    except Exception:
-        return
+        if response.status_code >= 400:
+            logger.error(
+                "Runner dispatch failed for run %s: status=%d body=%s",
+                run_id,
+                response.status_code,
+                response.text[:500] if response.text else "(empty)",
+            )
+    except httpx.TimeoutException:
+        logger.error("Runner dispatch timeout for run %s after 10s", run_id)
+    except Exception as exc:
+        logger.error("Runner dispatch error for run %s: %s", run_id, exc)
 
 
 @router.post("/", response_model=RunRead, status_code=status.HTTP_201_CREATED)
@@ -264,6 +274,10 @@ def get_run_env_internal(
             env["SYSTEM_PROMPT_APPEND"] = workspace.system_prompt_append
         if workspace.system_prompt_custom:
             env["SYSTEM_PROMPT_CUSTOM"] = workspace.system_prompt_custom
+        if workspace.model:
+            env["ANTHROPIC_MODEL"] = workspace.model.strip()
+        if workspace.thinking_budget is not None:
+            env["MAX_THINKING_TOKENS"] = str(workspace.thinking_budget)
     env["SYSTEM_PROMPT_MODE"] = prompt_mode
 
     return env

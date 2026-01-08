@@ -32,6 +32,8 @@ const ACTIVE_RUN_STORAGE_KEY = 'workspace-active-runs';
 const IDLE_RECONNECT_MS = 30000;
 const IDLE_STATUS_CHECK_MS = 20000;
 const IDLE_CHECK_INTERVAL_MS = 5000;
+const STALE_QUEUED_TIMEOUT_MS = 60000; // Runs stuck in QUEUED for > 60s are considered failed
+const STALE_RUNNING_NO_EVENTS_MS = 120000; // Runs with no events for > 2 min are considered stale
 const MAX_SSE_BUFFER = 4 * 1024 * 1024;
 const MAX_RECONNECT_ATTEMPTS = 10;
 const storage =
@@ -86,6 +88,13 @@ const normalizeOptions = (input) => {
 };
 
 const isTerminalStatus = (status) => ['completed', 'error', 'cancelled'].includes(status);
+
+const isStaleQueuedRun = (run) => {
+  if (run?.status !== 'queued') return false;
+  const createdAt = Date.parse(run.created_at);
+  if (!Number.isFinite(createdAt)) return false;
+  return Date.now() - createdAt > STALE_QUEUED_TIMEOUT_MS;
+};
 
 const readActiveRunMap = () => {
   if (!storage) return {};
@@ -670,6 +679,38 @@ export const useWorkspaceSession = (options) => {
             }
             return;
           }
+          // Detect stale QUEUED runs - runner failed to start
+          if (isStaleQueuedRun(run)) {
+            console.warn('[IdleMonitor] Run stuck in QUEUED for too long, treating as failed');
+            pushMessage({
+              id: `stale-error-${Date.now()}`,
+              role: 'system',
+              content: 'Runner failed to start. Please try again.',
+              createdAt: new Date().toISOString(),
+              streaming: false,
+            });
+            finalizeRun('error');
+            if (sessionId) {
+              await refreshSessionDetail(sessionId, { silent: true });
+            }
+            return;
+          }
+          // Detect stale RUNNING runs - runner crashed without reporting error
+          if (run?.status === 'running' && eventIdleMs > STALE_RUNNING_NO_EVENTS_MS) {
+            console.warn('[IdleMonitor] Run stuck in RUNNING with no events, treating as failed');
+            pushMessage({
+              id: `stale-error-${Date.now()}`,
+              role: 'system',
+              content: 'Runner stopped responding. Please try again.',
+              createdAt: new Date().toISOString(),
+              streaming: false,
+            });
+            finalizeRun('error');
+            if (sessionId) {
+              await refreshSessionDetail(sessionId, { silent: true });
+            }
+            return;
+          }
         } catch {
           // ignore and let reconnect logic handle it
         } finally {
@@ -681,7 +722,7 @@ export const useWorkspaceSession = (options) => {
         streamAbortRef.current?.abort();
       }
     }, IDLE_CHECK_INTERVAL_MS);
-  }, [finalizeRun, markStreamActivity, refreshSessionDetail, stopIdleMonitor]);
+  }, [finalizeRun, markStreamActivity, pushMessage, refreshSessionDetail, stopIdleMonitor]);
 
   useEffect(() => {
     return () => {
