@@ -468,8 +468,9 @@ async function main() {
         HOME: homeDir,
       },
       systemPrompt: systemPromptConfig,
-      settingSources: ['project'],  // Load CLAUDE.md from workspace
+      settingSources: ['project'],  // Load CLAUDE.md and skills from workspace
       tools: { type: 'preset', preset: 'claude_code' },
+      allowedTools: ['*'],  // Enable all tools including Skill
       hooks: {
         PreToolUse: [{
           hooks: [async (input, toolUseID) => {
