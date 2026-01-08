@@ -237,6 +237,7 @@ export const useWorkspaceSession = (options) => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [totalCostUsd, setTotalCostUsd] = useState(0);
   const [runnerStatus, setRunnerStatus] = useState(null);
+  const [slashCommands, setSlashCommands] = useState([]);
   const [messageLimit, setMessageLimit] = useState(initialMessageLimit);
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [isHistoryLoading, setIsHistoryLoading] = useState(false);
@@ -283,6 +284,7 @@ export const useWorkspaceSession = (options) => {
     setMessageLimit(initialMessageLimit);
     messageLimitRef.current = initialMessageLimit;
     setHasMoreMessages(false);
+    setSlashCommands([]);
   }, [workspaceId, initialMessageLimit]);
 
   useEffect(() => {
@@ -581,6 +583,25 @@ export const useWorkspaceSession = (options) => {
         ];
         return next.length > TOOL_EVENT_CAP ? next.slice(-TOOL_EVENT_CAP) : next;
       });
+      return;
+    }
+
+    if (eventType === 'system') {
+      const availableCommands = payload.slash_commands;
+      if (Array.isArray(availableCommands) && availableCommands.length) {
+        setSlashCommands(availableCommands);
+      }
+      const content = payload.content || payload.message || '';
+      const trimmedContent = typeof content === 'string' ? content.trim() : '';
+      if (trimmedContent) {
+        pushMessage({
+          id: `system-${Date.now()}`,
+          role: 'system',
+          content: trimmedContent,
+          createdAt: new Date().toISOString(),
+          streaming: false,
+        });
+      }
       return;
     }
 
@@ -1043,6 +1064,8 @@ export const useWorkspaceSession = (options) => {
   const sendMessage = (content) => {
     const trimmed = content.trim();
     if (!trimmed) return false;
+    const command = trimmed.split(/\s+/)[0];
+    const isClearCommand = command === '/clear';
 
     if (requireUserApiKey && (!userHasKey || !userKeyStatusReady)) {
       pushMessage({
@@ -1053,6 +1076,18 @@ export const useWorkspaceSession = (options) => {
         streaming: false,
       });
       return false;
+    }
+
+    if (isClearCommand) {
+      setMessages([]);
+      setToolEvents([]);
+      setHasMoreMessages(false);
+      setMessageLimit(initialMessageLimit);
+      messageLimitRef.current = initialMessageLimit;
+      clearPersistedSessionId(workspaceIdRef.current);
+      resumeSessionIdRef.current = null;
+      setCurrentSessionId(null);
+      clearActiveRunState();
     }
 
     pushMessage({
@@ -1079,7 +1114,9 @@ export const useWorkspaceSession = (options) => {
         const token = await getToken();
         if (!token) throw new Error('Missing auth token');
 
-        const sessionIdForRun = currentSessionId || resumeSessionIdRef.current || undefined;
+        const sessionIdForRun = isClearCommand
+          ? undefined
+          : (currentSessionId || resumeSessionIdRef.current || undefined);
 
         const { data: run } = await api.createRun({
           workspace_id: workspaceIdRef.current,
@@ -1144,5 +1181,6 @@ export const useWorkspaceSession = (options) => {
     requiresUserApiKey: requireUserApiKey,
     userHasApiKey: userHasKey,
     runnerStatus,
+    slashCommands,
   };
 };

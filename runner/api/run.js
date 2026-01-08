@@ -161,6 +161,9 @@ const WORKSPACE_ID = ${JSON.stringify(run.workspace_id)};
 const PROMPT = ${JSON.stringify(run.input_message || '')};
 const SNAPSHOT_PATH = '/vercel/sandbox/workspace.zip';
 const WORKSPACE_DIR = '/vercel/sandbox/workspace';
+const TRIMMED_PROMPT = PROMPT.trim();
+const SLASH_COMMAND = TRIMMED_PROMPT.startsWith('/') ? TRIMMED_PROMPT.split(/\s+/)[0] : null;
+const IS_SLASH_COMMAND = Boolean(SLASH_COMMAND);
 
 async function fetchJson(url, options) {
   const resp = await fetchWithRetry(url, options);
@@ -224,6 +227,17 @@ async function postEvents(events) {
   } catch (error) {
     console.warn('[runner] failed to post events', error?.message || error);
   }
+}
+
+let hasCommandFeedback = false;
+
+async function postSystemEvent(payload) {
+  if (!payload) return;
+  const content = typeof payload.content === 'string' ? payload.content.trim() : '';
+  if (content) {
+    hasCommandFeedback = true;
+  }
+  await postEvents([{ type: 'system', payload }]);
 }
 
 async function setStatus(status, extra = {}) {
@@ -351,6 +365,20 @@ function buildSystemPrompt(mode, appendText, customText) {
   return { type: 'preset', preset: 'claude_code' };
 }
 
+function formatCompactMessage(meta) {
+  const preTokens = meta?.pre_tokens;
+  const trigger = meta?.trigger;
+  const parts = [];
+  parts.push('Compaction completed.');
+  if (preTokens) {
+    parts.push(`Previous tokens: ${preTokens}.`);
+  }
+  if (trigger) {
+    parts.push(`Trigger: ${trigger}.`);
+  }
+  return parts.join(' ');
+}
+
 async function listPluginPaths() {
   const pluginsDir = path.join(WORKSPACE_DIR, '.claude-plugins');
   try {
@@ -364,7 +392,7 @@ async function listPluginPaths() {
 }
 
 async function main() {
-  if (!PROMPT.trim()) {
+  if (!TRIMMED_PROMPT) {
     throw new Error('Missing prompt');
   }
 
@@ -470,12 +498,41 @@ async function main() {
   let isError = false;
   let errors = [];
 
+  let compactNoticeSent = false;
+  let clearNoticeSent = false;
+
   for await (const msg of q) {
     if (msg.type === 'assistant') {
       const chunk = extractText(msg.message);
       if (chunk) {
         assistantText += chunk;
+        if (IS_SLASH_COMMAND) {
+          hasCommandFeedback = true;
+        }
         await postEvents([{ type: 'text', payload: { content: chunk } }]);
+      }
+    }
+
+    if (msg.type === 'system') {
+      const slashCommands = Array.isArray(msg.slash_commands)
+        ? msg.slash_commands
+        : (Array.isArray(msg.slashCommands) ? msg.slashCommands : null);
+      if (slashCommands && slashCommands.length) {
+        await postSystemEvent({ subtype: 'init', slash_commands: slashCommands });
+      }
+      if (IS_SLASH_COMMAND && msg.subtype === 'compact_boundary' && !compactNoticeSent) {
+        compactNoticeSent = true;
+        await postSystemEvent({
+          subtype: msg.subtype,
+          content: formatCompactMessage(msg.compact_metadata),
+        });
+      }
+      if (IS_SLASH_COMMAND && SLASH_COMMAND === '/clear' && msg.subtype === 'init' && !clearNoticeSent) {
+        clearNoticeSent = true;
+        await postSystemEvent({
+          subtype: msg.subtype,
+          content: 'Conversation cleared.',
+        });
       }
     }
 
@@ -485,7 +542,23 @@ async function main() {
       if (msg.subtype !== 'success') {
         errors = msg.errors || [];
       }
+      if (IS_SLASH_COMMAND) {
+        const resultText = typeof msg.result === 'string' ? msg.result.trim() : '';
+        if (resultText) {
+          await postSystemEvent({ content: resultText, command: SLASH_COMMAND });
+        }
+        if (msg.is_error && errors.length) {
+          await postSystemEvent({ content: errors.join('\n'), command: SLASH_COMMAND });
+        }
+      }
     }
+  }
+
+  if (IS_SLASH_COMMAND && !assistantText.trim() && !hasCommandFeedback) {
+    await postSystemEvent({
+      content: `Command ${SLASH_COMMAND} completed.`,
+      command: SLASH_COMMAND,
+    });
   }
 
   const finalText = assistantText.trim();
