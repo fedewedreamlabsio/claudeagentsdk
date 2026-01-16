@@ -22,6 +22,7 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 def init_db() -> None:
     SQLModel.metadata.create_all(engine)
+    _ensure_api_provider_enum()
     _ensure_workspace_session_workspace_column()
     _ensure_user_clerk_column()
     _ensure_api_key_table()
@@ -108,6 +109,30 @@ def _ensure_user_clerk_column() -> None:
     with engine.begin() as connection:
         connection.execute(text(f"ALTER TABLE users ADD COLUMN clerk_user_id {column_type}"))
         connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_clerk_user_id ON users (clerk_user_id)"))
+
+
+def _ensure_api_provider_enum() -> None:
+    if engine.dialect.name not in {"postgresql", "postgres"}:
+        return
+
+    with engine.begin() as connection:
+        try:
+            result = connection.execute(
+                text(
+                    """
+                    SELECT enumlabel
+                    FROM pg_enum
+                    JOIN pg_type ON pg_enum.enumtypid = pg_type.oid
+                    WHERE pg_type.typname = 'apiprovider'
+                    """
+                )
+            )
+            labels = {row[0] for row in result}
+        except Exception:
+            return
+
+        if "OPENROUTER" not in labels:
+            connection.execute(text("ALTER TYPE apiprovider ADD VALUE IF NOT EXISTS 'OPENROUTER'"))
 
 
 def _ensure_api_key_table() -> None:
