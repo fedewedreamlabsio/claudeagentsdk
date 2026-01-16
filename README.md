@@ -55,6 +55,9 @@ WORKSPACE_ROOT=/path/to/workspaces
 FRONTEND_URL=http://localhost:5173
 BYOK_REQUIRED=true
 
+# Optional (CORS allowlist)
+EXTRA_CORS_ORIGINS=https://your-frontend-domain
+
 # Optional (OpenRouter routing)
 OPENROUTER_BASE_URL=https://openrouter.ai/api
 ```
