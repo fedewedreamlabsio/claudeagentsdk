@@ -325,6 +325,7 @@ default_origins = {
     "http://127.0.0.1:5173",
     "https://claudeagentsdk.vercel.app",
     "https://claudeagentsdk-*.vercel.app",
+    "https://*.vercel.app",
 }
 
 configured_origins = os.getenv("ALLOWED_ORIGINS") or os.getenv("FRONTEND_URL", "")

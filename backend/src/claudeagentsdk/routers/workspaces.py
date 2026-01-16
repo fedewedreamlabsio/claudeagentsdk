@@ -13,12 +13,13 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse, PlainTextResponse
 from sqlalchemy import or_
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from ..api_keys import validate_api_key
 from ..config import get_settings
 from ..crypto import encrypt_secret
-from ..db import get_session
+from ..db import get_session, init_db
 from ..dependencies import get_current_user
 from ..internal_auth import require_runner_token
 from ..models import (
@@ -430,6 +431,12 @@ def get_workspace_api_key(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
+    try:
+        init_db()
+    except Exception:
+        logger.exception("Failed to initialize database for workspace API keys")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Database is not ready")
+
     workspace = session.get(Workspace, workspace_id)
     if not workspace or workspace.owner_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
@@ -457,6 +464,12 @@ def upsert_workspace_api_key(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
+    try:
+        init_db()
+    except Exception:
+        logger.exception("Failed to initialize database for workspace API keys")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Database is not ready")
+
     workspace = session.get(Workspace, workspace_id)
     if not workspace or workspace.owner_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
@@ -472,30 +485,39 @@ def upsert_workspace_api_key(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
-    encrypted, last_four = encrypt_secret(api_key)
+    try:
+        encrypted, last_four = encrypt_secret(api_key)
 
-    key = (
-        session.query(WorkspaceAPIKey)
-        .filter(WorkspaceAPIKey.workspace_id == workspace_id)
-        .first()
-    )
-
-    if key:
-        key.provider = provider
-        key.encrypted_key = encrypted
-        key.last_four = last_four
-    else:
-        key = WorkspaceAPIKey(
-            workspace_id=workspace_id,
-            provider=provider,
-            encrypted_key=encrypted,
-            last_four=last_four,
+        key = (
+            session.query(WorkspaceAPIKey)
+            .filter(WorkspaceAPIKey.workspace_id == workspace_id)
+            .first()
         )
-        session.add(key)
 
-    session.commit()
-    session.refresh(key)
+        if key:
+            key.provider = provider
+            key.encrypted_key = encrypted
+            key.last_four = last_four
+            key.updated_at = datetime.now(timezone.utc)
+        else:
+            key = WorkspaceAPIKey(
+                workspace_id=workspace_id,
+                provider=provider,
+                encrypted_key=encrypted,
+                last_four=last_four,
+            )
+            session.add(key)
 
+        session.commit()
+        session.refresh(key)
+    except SQLAlchemyError:
+        session.rollback()
+        logger.exception("Failed to store workspace API key")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to save API key")
+    except Exception:
+        session.rollback()
+        logger.exception("Unexpected error while saving workspace API key")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to save API key")
     return WorkspaceAPIKeyRead(
         provider=key.provider,
         last_four=key.last_four,
@@ -510,6 +532,12 @@ def delete_workspace_api_key(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
+    try:
+        init_db()
+    except Exception:
+        logger.exception("Failed to initialize database for workspace API keys")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Database is not ready")
+
     workspace = session.get(Workspace, workspace_id)
     if not workspace or workspace.owner_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
