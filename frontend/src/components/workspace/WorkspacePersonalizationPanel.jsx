@@ -215,7 +215,7 @@ const WorkspacePersonalizationPanel = ({ workspaceId }) => {
               disabled={mode === 'custom'}
             />
             <p className="text-xs text-white/40">
-              Used only when "Append instructions" is selected.
+              Used only when &quot;Append instructions&quot; is selected.
             </p>
           </div>
 

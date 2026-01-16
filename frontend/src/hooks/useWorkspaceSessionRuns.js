@@ -810,7 +810,7 @@ export const useWorkspaceSession = (options) => {
     streamingRef.current = true;
     setConnectionStatus('streaming');
     abortStream();
-    const controller = new AbortController();
+    const controller = new globalThis.AbortController();
     streamAbortRef.current = controller;
 
     const { runId, sessionId } = activeRunRef.current;
