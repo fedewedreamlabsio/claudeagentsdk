@@ -130,7 +130,7 @@ const WorkspacePersonalizationPanel = ({ workspaceId }) => {
   return (
     <div className="rounded-2xl glass">
       <div className="border-b border-glass-border px-5 py-4">
-        <h2 className="text-base font-semibold text-white/90">Personalize</h2>
+        <h2 className="text-sm font-semibold text-white/90">Personalize</h2>
         <p className="mt-1 text-sm text-white/60">
           Adjust how Claude behaves inside this workspace.
         </p>
