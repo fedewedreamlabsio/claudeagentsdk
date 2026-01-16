@@ -277,7 +277,7 @@ export const useWorkspaceSession = (options) => {
         pushMessage({
           id: `system-byok-${Date.now()}`,
           role: 'system',
-          content: 'Add your Anthropic API key in the sidebar settings before starting this workspace.',
+          content: 'Add your API key in the sidebar settings before starting this workspace.',
           createdAt: new Date().toISOString(),
           streaming: false,
         });
@@ -588,7 +588,7 @@ export const useWorkspaceSession = (options) => {
       pushMessage({
         id: `error-${Date.now()}`,
         role: 'system',
-        content: 'Add your Anthropic API key before sending messages.',
+          content: 'Add your API key before sending messages.',
         createdAt: new Date().toISOString(),
         streaming: false,
       });

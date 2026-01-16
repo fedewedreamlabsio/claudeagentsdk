@@ -166,7 +166,7 @@ describe('useWorkspaceSession', () => {
 
     expect(MockWebSocket.instances).toHaveLength(0);
     expect(latest.connectionStatus).toBe('requires-api-key');
-    expect(latest.messages.at(-1)?.content).toContain('Add your Anthropic API key');
+    expect(latest.messages.at(-1)?.content).toContain('Add your API key');
 
     act(() => {
       const ok = latest.sendMessage('Hello');

@@ -52,6 +52,10 @@ export const api = {
     client.get(`/api/workspaces/${workspaceId}/settings`),
   updateWorkspaceSettings: (workspaceId, payload) =>
     client.patch(`/api/workspaces/${workspaceId}/settings`, payload),
+  getWorkspaceApiKey: (workspaceId) => client.get(`/api/workspaces/${workspaceId}/api-key`),
+  saveWorkspaceApiKey: (workspaceId, payload) =>
+    client.post(`/api/workspaces/${workspaceId}/api-key`, payload),
+  deleteWorkspaceApiKey: (workspaceId) => client.delete(`/api/workspaces/${workspaceId}/api-key`),
 
   // Workspace Files
   listWorkspaceFiles: (workspaceId) => client.get(`/api/workspaces/${workspaceId}/files`),
@@ -88,7 +92,7 @@ export const api = {
   getMcpConfig: (workspaceId) => client.get(`/api/workspaces/${workspaceId}/mcp`),
   upsertMcpConfig: (workspaceId, payload) => client.post(`/api/workspaces/${workspaceId}/mcp`, payload),
 
-  // User API key (BYOK)
+  // User API key (legacy)
   getUserApiKey: () => client.get('/api/auth/api-key'),
   saveUserApiKey: (payload) => client.post('/api/auth/api-key', payload),
   deleteUserApiKey: () => client.delete('/api/auth/api-key'),

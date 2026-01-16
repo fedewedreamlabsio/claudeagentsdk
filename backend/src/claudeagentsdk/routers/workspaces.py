@@ -15,17 +15,21 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from ..api_keys import validate_api_key
 from ..config import get_settings
+from ..crypto import encrypt_secret
 from ..db import get_session
 from ..dependencies import get_current_user
 from ..internal_auth import require_runner_token
 from ..models import (
     AgentRun,
+    APIProvider,
     Message,
     RunEvent,
     ToolEvent,
     User,
     Workspace,
+    WorkspaceAPIKey,
     WorkspaceFile,
     WorkspaceSession,
 )
@@ -36,6 +40,8 @@ from ..schemas import (
     WorkspaceMCPConfig,
     WorkspaceMCPConfigUpdate,
     WorkspaceRead,
+    WorkspaceAPIKeyRead,
+    WorkspaceAPIKeyWrite,
     WorkspaceSettingsRead,
     WorkspaceSettingsUpdate,
 )
@@ -416,6 +422,106 @@ def update_workspace_settings(
     session.refresh(workspace)
 
     return _to_workspace_settings_read(workspace)
+
+
+@router.get("/{workspace_id}/api-key", response_model=WorkspaceAPIKeyRead | None)
+def get_workspace_api_key(
+    workspace_id: UUID,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    key = (
+        session.query(WorkspaceAPIKey)
+        .filter(WorkspaceAPIKey.workspace_id == workspace_id)
+        .first()
+    )
+    if not key:
+        return None
+
+    return WorkspaceAPIKeyRead(
+        provider=key.provider,
+        last_four=key.last_four,
+        created_at=key.created_at,
+        updated_at=key.updated_at,
+    )
+
+
+@router.post("/{workspace_id}/api-key", response_model=WorkspaceAPIKeyRead, status_code=status.HTTP_201_CREATED)
+def upsert_workspace_api_key(
+    workspace_id: UUID,
+    payload: WorkspaceAPIKeyWrite,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    try:
+        provider = APIProvider(payload.provider.strip().lower())
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported provider")
+
+    api_key = payload.api_key.strip()
+    try:
+        validate_api_key(provider, api_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    encrypted, last_four = encrypt_secret(api_key)
+
+    key = (
+        session.query(WorkspaceAPIKey)
+        .filter(WorkspaceAPIKey.workspace_id == workspace_id)
+        .first()
+    )
+
+    if key:
+        key.provider = provider
+        key.encrypted_key = encrypted
+        key.last_four = last_four
+    else:
+        key = WorkspaceAPIKey(
+            workspace_id=workspace_id,
+            provider=provider,
+            encrypted_key=encrypted,
+            last_four=last_four,
+        )
+        session.add(key)
+
+    session.commit()
+    session.refresh(key)
+
+    return WorkspaceAPIKeyRead(
+        provider=key.provider,
+        last_four=key.last_four,
+        created_at=key.created_at,
+        updated_at=key.updated_at,
+    )
+
+
+@router.delete("/{workspace_id}/api-key", status_code=status.HTTP_204_NO_CONTENT)
+def delete_workspace_api_key(
+    workspace_id: UUID,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    key = (
+        session.query(WorkspaceAPIKey)
+        .filter(WorkspaceAPIKey.workspace_id == workspace_id)
+        .first()
+    )
+    if key:
+        session.delete(key)
+        session.commit()
 
 
 @router.delete("/{workspace_id}", status_code=status.HTTP_204_NO_CONTENT)

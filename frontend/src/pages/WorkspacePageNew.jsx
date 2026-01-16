@@ -15,7 +15,7 @@ import WorkspaceTile from '../components/workspace/WorkspaceTile.jsx';
 import WorkspaceSelector from '../components/workspace/WorkspaceSelector.jsx';
 import WorkspacePluginsPanel from '../components/workspace/WorkspacePluginsPanel.jsx';
 import WorkspacePersonalizationPanel from '../components/workspace/WorkspacePersonalizationPanel.jsx';
-import UserApiKeyPanel from '../components/settings/UserApiKeyPanel.jsx';
+import WorkspaceApiKeyPanel from '../components/settings/UserApiKeyPanel.jsx';
 
 const pickLatestSessionId = (sessions) => {
   if (!Array.isArray(sessions) || sessions.length === 0) return null;
@@ -266,14 +266,15 @@ const WorkspacePageNew = () => {
   });
 
   const {
-    data: userApiKey,
-    isLoading: loadingUserApiKey,
+    data: workspaceApiKey,
+    isLoading: loadingWorkspaceApiKey,
   } = useQuery({
-    queryKey: ['user-api-key'],
+    queryKey: ['workspace-api-key', singleWorkspaceId],
     queryFn: async () => {
-      const { data } = await api.getUserApiKey();
+      const { data } = await api.getWorkspaceApiKey(singleWorkspaceId);
       return data;
     },
+    enabled: Boolean(singleWorkspaceId),
   });
 
   const {
@@ -309,8 +310,8 @@ const WorkspacePageNew = () => {
     workspaceId: canConnectSession ? singleWorkspaceId : null,
     sessionId: resumeSessionId,
     requireUserApiKey: true,
-    userHasKey: Boolean(userApiKey),
-    userKeyStatusReady: !loadingUserApiKey,
+    userHasKey: Boolean(workspaceApiKey),
+    userKeyStatusReady: !loadingWorkspaceApiKey,
     messageLimit: 50,
     messageLimitStep: 50,
   });
@@ -578,7 +579,7 @@ const WorkspacePageNew = () => {
                 <WorkspacePersonalizationPanel workspaceId={singleWorkspaceId} />
                 <ToolTimeline events={toolEvents} />
                 <WorkspacePluginsPanel workspaceId={singleWorkspaceId} />
-                <UserApiKeyPanel />
+                <WorkspaceApiKeyPanel workspaceId={singleWorkspaceId} />
               </div>
             </aside>
           </>

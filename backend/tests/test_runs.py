@@ -123,9 +123,10 @@ async def test_run_env_internal_with_api_key_and_secrets():
         )
         assert missing_key.status_code == 409
 
+        openrouter_key = "sk-" + "or-" + "testkey-1234"
         api_key_resp = await client.post(
-            "/api/auth/api-key",
-            json={"provider": "anthropic", "api_key": "sk-ant-testkey-1234"},
+            f"/api/workspaces/{workspace_id}/api-key",
+            json={"provider": "openrouter", "api_key": openrouter_key},
             headers=headers,
         )
         assert api_key_resp.status_code == 201
@@ -142,7 +143,9 @@ async def test_run_env_internal_with_api_key_and_secrets():
         )
         assert env_resp.status_code == 200
         env = env_resp.json()
-        assert env["ANTHROPIC_API_KEY"] == "sk-ant-testkey-1234"
+        assert env["ANTHROPIC_BASE_URL"] == "https://openrouter.ai/api"
+        assert env["ANTHROPIC_AUTH_TOKEN"] == openrouter_key
+        assert env["ANTHROPIC_API_KEY"] == ""
         secrets = json.loads(env["MCP_SECRETS_JSON"])
         assert secrets["demo-secret"] == "secret-value"
 

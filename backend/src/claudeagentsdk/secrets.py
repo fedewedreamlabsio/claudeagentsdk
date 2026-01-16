@@ -14,6 +14,8 @@ SECRET_PATTERN = re.compile(r"\$\{secret:([a-z0-9][a-z0-9\-]{0,63})\}")
 ENV_KEY_PREFIX = "CLOUD_"
 ENV_KEY_RESERVED = {
     "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
     "ANTHROPIC_MODEL",
     "HOME",
     "LANG",

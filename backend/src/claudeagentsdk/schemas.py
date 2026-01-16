@@ -124,6 +124,18 @@ class UserAPIKeyWrite(BaseModel):
     api_key: str
 
 
+class WorkspaceAPIKeyRead(BaseModel):
+    provider: str
+    last_four: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class WorkspaceAPIKeyWrite(BaseModel):
+    provider: str
+    api_key: str
+
+
 class UserSecretRead(BaseModel):
     id: UUID
     name: str

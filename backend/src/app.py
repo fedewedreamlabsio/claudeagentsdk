@@ -37,19 +37,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security.utils import get_authorization_scheme_param
 from sqlalchemy.orm import Session
 
+from claudeagentsdk.api_keys import build_provider_env
 from claudeagentsdk.clerk import verify_clerk_token
 from claudeagentsdk.config import get_settings, runtime_warnings
 from claudeagentsdk.crypto import decrypt_secret
 from claudeagentsdk.db import get_session, init_db
 from claudeagentsdk.models import (
-    APIProvider,
     Message,
     MessageRole,
     SessionStatus,
     ToolEvent,
     User,
-    UserAPIKey,
     Workspace,
+    WorkspaceAPIKey,
     WorkspaceSession,
 )
 from claudeagentsdk.plugins import discover_plugins
@@ -250,24 +250,34 @@ def _build_cors_configuration(origins: List[str]) -> Tuple[List[str], Optional[s
     return allow_origins, allow_origin_regex
 
 
-def _resolve_user_api_key(session: Session, user: User) -> Tuple[Optional[Dict[str, str]], Optional[str]]:
+def _resolve_workspace_api_key(
+    session: Session,
+    workspace: Workspace,
+) -> Tuple[Optional[Dict[str, str]], Optional[str]]:
     api_key_entry = (
-        session.query(UserAPIKey)
-        .filter(UserAPIKey.user_id == user.id, UserAPIKey.provider == APIProvider.ANTHROPIC)
+        session.query(WorkspaceAPIKey)
+        .filter(WorkspaceAPIKey.workspace_id == workspace.id)
         .first()
     )
+
+    env: Dict[str, str] = {}
+
     if api_key_entry:
         try:
-            user_api_key = decrypt_secret(api_key_entry.encrypted_key)
+            api_key = decrypt_secret(api_key_entry.encrypted_key)
         except ValueError:
-            logger.warning("Failed to decrypt user API key for user %s", user.id)
-            return None, "Stored Anthropic API key could not be decrypted. Remove it and add a new key."
-        return {"ANTHROPIC_API_KEY": user_api_key}, None
+            logger.warning("Failed to decrypt workspace API key for workspace %s", workspace.id)
+            return None, "Stored API key could not be decrypted. Remove it and add a new key."
+        env.update(build_provider_env(api_key_entry.provider, api_key))
+    elif settings.require_byok:
+        return None, "A workspace API key is required. Add one in Settings -> API Keys to continue."
 
-    if settings.require_byok:
-        return None, "A personal Anthropic API key is required. Add one in Settings -> Bring Your Own Key to continue."
+    if workspace.model:
+        env["ANTHROPIC_MODEL"] = workspace.model.strip()
+    if workspace.thinking_budget is not None:
+        env["MAX_THINKING_TOKENS"] = str(workspace.thinking_budget)
 
-    return None, None
+    return env, None
 
 
 def _build_system_prompt(workspace: Workspace) -> object:
@@ -388,7 +398,7 @@ async def websocket_endpoint(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    environment, byok_error_message = _resolve_user_api_key(session, user)
+    environment, byok_error_message = _resolve_workspace_api_key(session, workspace)
 
     if byok_error_message:
         await websocket.accept()

@@ -25,6 +25,7 @@ def init_db() -> None:
     _ensure_workspace_session_workspace_column()
     _ensure_user_clerk_column()
     _ensure_api_key_table()
+    _ensure_workspace_api_key_table()
     _ensure_agent_runs_sandbox_id_column()
     _ensure_agent_runs_last_event_seq_column()
     _ensure_workspace_prompt_columns()
@@ -131,7 +132,32 @@ def _ensure_api_key_table() -> None:
                     """
                 )
             )
-        connection.execute(text("CREATE INDEX IF NOT EXISTS ix_user_api_keys_user_id ON user_api_keys (user_id)"))
+            connection.execute(text("CREATE INDEX IF NOT EXISTS ix_user_api_keys_user_id ON user_api_keys (user_id)"))
+
+
+def _ensure_workspace_api_key_table() -> None:
+    inspector = inspect(engine)
+
+    try:
+        inspector.get_columns("workspace_api_keys")
+    except Exception:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS workspace_api_keys (
+                        id TEXT PRIMARY KEY,
+                        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                        provider TEXT NOT NULL,
+                        encrypted_key TEXT NOT NULL,
+                        last_four TEXT NOT NULL,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    )
+                    """
+                )
+            )
+            connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ux_workspace_api_keys_workspace_id ON workspace_api_keys (workspace_id)"))
 
 
 def _ensure_workspace_prompt_columns() -> None:

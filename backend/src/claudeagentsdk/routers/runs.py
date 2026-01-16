@@ -16,20 +16,21 @@ from ..crypto import decrypt_secret
 from ..db import get_session
 from ..dependencies import get_current_user
 from ..internal_auth import require_runner_token
+from ..api_keys import build_provider_env
 from ..models import (
-    APIProvider,
     AgentRun,
     AgentRunStatus,
     Message,
     MessageRole,
     RunEvent,
+    SessionStatus,
     User,
-    UserAPIKey,
     Workspace,
+    WorkspaceAPIKey,
     WorkspaceSession,
 )
-from ..secrets import build_secret_env_key, load_user_secrets
 from ..schemas import RunAssistantMessageWrite, RunCreate, RunEventAppend, RunRead, RunStatusUpdate
+from ..secrets import build_secret_env_key, load_user_secrets
 
 
 router = APIRouter(prefix="/api/runs", tags=["runs"])
@@ -235,21 +236,25 @@ def get_run_env_internal(
 
     env: dict[str, str] = {}
 
+    workspace = session.get(Workspace, run.workspace_id)
+    if not workspace:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
     api_key_entry = (
-        session.query(UserAPIKey)
-        .filter(UserAPIKey.user_id == run.user_id, UserAPIKey.provider == APIProvider.ANTHROPIC)
+        session.query(WorkspaceAPIKey)
+        .filter(WorkspaceAPIKey.workspace_id == run.workspace_id)
         .first()
     )
     if api_key_entry:
         try:
-            user_api_key = decrypt_secret(api_key_entry.encrypted_key)
+            api_key = decrypt_secret(api_key_entry.encrypted_key)
         except ValueError:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Stored API key could not be decrypted")
-        env["ANTHROPIC_API_KEY"] = user_api_key
+        env.update(build_provider_env(api_key_entry.provider, api_key))
 
     settings = get_settings()
-    if settings.require_byok and "ANTHROPIC_API_KEY" not in env:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="User API key is required")
+    if settings.require_byok and not api_key_entry:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Workspace API key is required")
 
     secrets, secret_failures = load_user_secrets(session, run.user_id)
     if secret_failures:
@@ -266,7 +271,6 @@ def get_run_env_internal(
             env[env_key] = value
         env["MCP_SECRETS_JSON"] = json.dumps(secrets)
 
-    workspace = session.get(Workspace, run.workspace_id)
     prompt_mode = "default"
     if workspace:
         prompt_mode = (workspace.system_prompt_mode or prompt_mode).lower()

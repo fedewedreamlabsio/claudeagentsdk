@@ -32,6 +32,7 @@ class User(TimestampMixin, table=True):
 
 class APIProvider(str, Enum):
     ANTHROPIC = "anthropic"
+    OPENROUTER = "openrouter"
 
 
 class UserAPIKey(TimestampMixin, table=True):
@@ -76,6 +77,19 @@ class Workspace(TimestampMixin, table=True):
     owner: Optional[User] = Relationship(back_populates="workspaces")
     files: List["WorkspaceFile"] = Relationship(back_populates="workspace", sa_relationship_kwargs={"cascade": "all, delete-orphan"})
     sessions: List["WorkspaceSession"] = Relationship(back_populates="workspace")
+    api_keys: List["WorkspaceAPIKey"] = Relationship(back_populates="workspace", sa_relationship_kwargs={"cascade": "all, delete-orphan"})
+
+
+class WorkspaceAPIKey(TimestampMixin, table=True):
+    __tablename__ = "workspace_api_keys"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    workspace_id: UUID = Field(foreign_key="workspaces.id", index=True, unique=True)
+    provider: APIProvider = Field(default=APIProvider.ANTHROPIC)
+    encrypted_key: str = Field()
+    last_four: str = Field(max_length=8)
+
+    workspace: Optional[Workspace] = Relationship(back_populates="api_keys")
 
 
 class WorkspaceFile(TimestampMixin, table=True):

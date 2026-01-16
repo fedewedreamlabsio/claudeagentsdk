@@ -10,9 +10,9 @@ os.environ.setdefault("FERNET_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 os.environ.setdefault("CLERK_TEST_MODE", "true")
 
 from httpx import ASGITransport, AsyncClient  # noqa: E402
-from app import _resolve_user_api_key, app  # noqa: E402
+from app import _resolve_workspace_api_key, app  # noqa: E402
 from claudeagentsdk.db import SessionLocal  # noqa: E402
-from claudeagentsdk.models import User  # noqa: E402
+from claudeagentsdk.models import Workspace  # noqa: E402
 
 
 pytestmark = pytest.mark.anyio
@@ -109,62 +109,88 @@ async def test_api_key_crud():
     async with build_client() as client:
         headers = auth_headers("api@example.com")
 
-        resp = await client.get("/api/auth/api-key", headers=headers)
+        ws_response = await client.post(
+            "/api/workspaces",
+            json={"name": "Key Workspace", "description": "API key test"},
+            headers=headers,
+        )
+        assert ws_response.status_code == 201, ws_response.text
+        workspace_id = ws_response.json()["id"]
+
+        resp = await client.get(f"/api/workspaces/{workspace_id}/api-key", headers=headers)
         assert resp.status_code == 200
         assert resp.json() is None
 
+        openrouter_key = "sk-" + "or-" + "placeholder-ABCD"
         resp = await client.post(
-            "/api/auth/api-key",
-            json={"provider": "anthropic", "api_key": "sk-ant-placeholder-ABCD"},
+            f"/api/workspaces/{workspace_id}/api-key",
+            json={"provider": "openrouter", "api_key": openrouter_key},
             headers=headers,
         )
         assert resp.status_code == 201
         body = resp.json()
         assert body["last_four"] == "ABCD"
+        assert body["provider"] == "openrouter"
 
-        resp = await client.get("/api/auth/api-key", headers=headers)
+        resp = await client.get(f"/api/workspaces/{workspace_id}/api-key", headers=headers)
         assert resp.status_code == 200
         assert resp.json()["last_four"] == "ABCD"
 
-        resp = await client.delete("/api/auth/api-key", headers=headers)
+        resp = await client.delete(f"/api/workspaces/{workspace_id}/api-key", headers=headers)
         assert resp.status_code == 204
 
-        resp = await client.get("/api/auth/api-key", headers=headers)
+        resp = await client.get(f"/api/workspaces/{workspace_id}/api-key", headers=headers)
         assert resp.status_code == 200
         assert resp.json() is None
 
 
-async def test_resolve_user_api_key_requires_personal_key():
+async def test_resolve_workspace_api_key_requires_key():
     async with build_client() as client:
         headers = auth_headers("require-check@example.com")
 
         profile_resp = await client.get("/api/auth/profile", headers=headers)
         assert profile_resp.status_code == 200
 
+        ws_response = await client.post(
+            "/api/workspaces",
+            json={"name": "Require Workspace", "description": "Auth flow workspace"},
+            headers=headers,
+        )
+        assert ws_response.status_code == 201, ws_response.text
+        workspace_id = ws_response.json()["id"]
+
         with SessionLocal() as session:
-            user = session.query(User).filter(User.email == "require-check@example.com").first()
-            env, message = _resolve_user_api_key(session, user)
+            workspace = session.get(Workspace, workspace_id)
+            env, message = _resolve_workspace_api_key(session, workspace)
             assert env is None
-            assert message and "Anthropic API key is required" in message
+            assert message and "API key is required" in message
 
 
-async def test_resolve_user_api_key_returns_env_when_present():
+async def test_resolve_workspace_api_key_returns_env_when_present():
     async with build_client() as client:
         headers = auth_headers("resolve-present@example.com")
 
         profile_resp = await client.get("/api/auth/profile", headers=headers)
         assert profile_resp.status_code == 200
 
+        ws_response = await client.post(
+            "/api/workspaces",
+            json={"name": "Resolve Workspace", "description": "Auth flow workspace"},
+            headers=headers,
+        )
+        assert ws_response.status_code == 201, ws_response.text
+        workspace_id = ws_response.json()["id"]
+
         resp = await client.post(
-            "/api/auth/api-key",
+            f"/api/workspaces/{workspace_id}/api-key",
             json={"provider": "anthropic", "api_key": "sk-ant-placeholder-USER"},
             headers=headers,
         )
         assert resp.status_code == 201
 
         with SessionLocal() as session:
-            user = session.query(User).filter(User.email == "resolve-present@example.com").first()
-            env, message = _resolve_user_api_key(session, user)
+            workspace = session.get(Workspace, workspace_id)
+            env, message = _resolve_workspace_api_key(session, workspace)
             assert message is None
             assert env == {"ANTHROPIC_API_KEY": "sk-ant-placeholder-USER"}
 

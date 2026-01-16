@@ -202,12 +202,13 @@ const MobileChatScreen = () => {
     setSelectedWorkspaceId(workspaceIdFromQuery);
   }, [selectedWorkspaceId, setSelectedWorkspaceId, workspaceIdFromQuery]);
 
-  const { data: userApiKey, isLoading: loadingUserApiKey } = useQuery({
-    queryKey: ['user-api-key'],
+  const { data: workspaceApiKey, isLoading: loadingWorkspaceApiKey } = useQuery({
+    queryKey: ['workspace-api-key', effectiveWorkspaceId],
     queryFn: async () => {
-      const { data } = await api.getUserApiKey();
+      const { data } = await api.getWorkspaceApiKey(effectiveWorkspaceId);
       return data;
     },
+    enabled: Boolean(effectiveWorkspaceId),
   });
 
   const { data: workspace } = useQuery({
@@ -270,8 +271,8 @@ const MobileChatScreen = () => {
     <MobileChatInner
       workspaceId={effectiveWorkspaceId}
       workspaceName={workspace?.name}
-      userApiKey={userApiKey}
-      loadingUserApiKey={loadingUserApiKey}
+        userApiKey={workspaceApiKey}
+        loadingUserApiKey={loadingWorkspaceApiKey}
       sessionId={resumeSessionId}
     />
   );
