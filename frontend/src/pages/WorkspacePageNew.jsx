@@ -86,7 +86,8 @@ const WorkspacePageNew = () => {
   const [tileMetrics, setTileMetrics] = useState({});
   const [isGodMode, setIsGodMode] = useState(false);
   const [leftSidebarCollapsed, setLeftSidebarCollapsed] = useState(false);
-  const [rightSidebarCollapsed, setRightSidebarCollapsed] = useState(false);
+  const [rightSidebarCollapsed, setRightSidebarCollapsed] = useState(true);
+  const [settingsCollapsed, setSettingsCollapsed] = useState(true);
   const syncingFromUrlRef = useRef(true);
   const searchValue = searchParams.toString();
 
@@ -553,7 +554,7 @@ const WorkspacePageNew = () => {
                   type="button"
                   onClick={() => setRightSidebarCollapsed(false)}
                   className="flex h-10 w-10 items-center justify-center rounded-xl text-white/50 transition-colors hover:bg-white/10 hover:text-white/80"
-                  title="Expand settings (⌘])"
+                  title="Expand sidebar (⌘])"
                 >
                   <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
@@ -566,20 +567,47 @@ const WorkspacePageNew = () => {
             <aside
               className={clsx(
                 'sticky top-[76px] relative flex h-[calc(100vh-76px)] flex-shrink-0 flex-col gap-4 border-l border-glass-border glass transition-all duration-300 ease-in-out',
-                rightSidebarCollapsed ? 'w-0 overflow-hidden border-l-0 p-0' : 'w-[400px] overflow-y-auto p-5'
+                rightSidebarCollapsed ? 'w-0 overflow-hidden border-l-0 p-0' : 'w-[440px] overflow-y-auto p-5'
               )}
             >
               <SidebarToggle
                 collapsed={rightSidebarCollapsed}
                 onClick={() => setRightSidebarCollapsed(!rightSidebarCollapsed)}
                 side="right"
-                label="tools"
+                label="sidebar"
               />
               <div className={clsx('flex flex-col gap-4', rightSidebarCollapsed ? 'opacity-0 w-0' : 'min-w-[320px]')}>
-                <WorkspacePersonalizationPanel workspaceId={singleWorkspaceId} />
                 <ToolTimeline events={toolEvents} />
-                <WorkspacePluginsPanel workspaceId={singleWorkspaceId} />
-                <WorkspaceApiKeyPanel workspaceId={singleWorkspaceId} />
+                <div className="rounded-2xl border border-glass-border/70 bg-white/[0.02]">
+                  <button
+                    type="button"
+                    onClick={() => setSettingsCollapsed((prev) => !prev)}
+                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+                  >
+                    <div>
+                      <div className="text-sm font-semibold text-white/90">Settings</div>
+                      <div className="text-xs text-white/40">Configure once per workspace.</div>
+                    </div>
+                    <svg
+                      className={clsx(
+                        'h-4 w-4 text-white/60 transition-transform',
+                        settingsCollapsed ? '' : 'rotate-180'
+                      )}
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                    </svg>
+                  </button>
+                  <div className={clsx('px-4 pb-4', settingsCollapsed ? 'hidden' : 'block')}>
+                    <div className="flex flex-col gap-4">
+                      <WorkspaceApiKeyPanel workspaceId={singleWorkspaceId} />
+                      <WorkspacePersonalizationPanel workspaceId={singleWorkspaceId} />
+                      <WorkspacePluginsPanel workspaceId={singleWorkspaceId} />
+                    </div>
+                  </div>
+                </div>
               </div>
             </aside>
           </>
