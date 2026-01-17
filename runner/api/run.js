@@ -297,6 +297,23 @@ function extractText(message) {
   return '';
 }
 
+function extractResultText(result) {
+  if (!result) return '';
+  if (typeof result === 'string') return result;
+  if (typeof result === 'object') {
+    if (typeof result.text === 'string') return result.text;
+    if (typeof result.message === 'string') return result.message;
+    const content = result.message?.content ?? result.content;
+    const extracted = extractText({ content });
+    if (extracted) return extracted;
+  }
+  try {
+    return JSON.stringify(result, null, 2);
+  } catch {
+    return '';
+  }
+}
+
 function transformMcpConfig(data) {
   const entries = (data && typeof data === 'object' && data.mcpServers && typeof data.mcpServers === 'object') ? data.mcpServers : data;
   if (!entries || typeof entries !== 'object') return undefined;
@@ -547,9 +564,13 @@ async function main() {
         errors = msg.errors || [];
       }
       if (IS_SLASH_COMMAND) {
-        const resultText = typeof msg.result === 'string' ? msg.result.trim() : '';
+        const resultText = extractResultText(msg.result).trim();
         if (resultText) {
-          await postSystemEvent({ content: resultText, command: SLASH_COMMAND });
+          assistantText = assistantText
+            ? `${assistantText}\n${resultText}`
+            : resultText;
+          hasCommandFeedback = true;
+          await postEvents([{ type: 'text', payload: { content: resultText } }]);
         }
         if (msg.is_error && errors.length) {
           await postSystemEvent({ content: errors.join('\n'), command: SLASH_COMMAND });
