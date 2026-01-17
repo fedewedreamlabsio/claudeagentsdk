@@ -317,8 +317,15 @@ export const useWorkspaceSession = (options) => {
         window.clearTimeout(flushTimerRef.current);
         flushTimerRef.current = null;
       }
+      if (!workspaceId) {
+        setConnectionStatus('idle');
+      } else if (userKeyStatusReady) {
+        setConnectionStatus('ready');
+      } else {
+        setConnectionStatus('loading');
+      }
     }
-  }, [currentSessionId]);
+  }, [currentSessionId, userKeyStatusReady, workspaceId]);
 
   const clearReconnectTimer = useCallback(() => {
     if (reconnectTimerRef.current) {
