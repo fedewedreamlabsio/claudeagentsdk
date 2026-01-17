@@ -95,6 +95,7 @@ const WorkspacePageNew = () => {
   const [isGodMode, setIsGodMode] = useState(false);
   const [leftSidebarCollapsed, setLeftSidebarCollapsed] = useState(false);
   const [rightSidebarCollapsed, setRightSidebarCollapsed] = useState(true);
+  const [automationsCollapsed, setAutomationsCollapsed] = useState(false);
   const [settingsCollapsed, setSettingsCollapsed] = useState(true);
   const syncingFromUrlRef = useRef(true);
   const searchValue = searchParams.toString();
@@ -623,16 +624,45 @@ const WorkspacePageNew = () => {
                 label="sidebar"
               />
               <div className={clsx('flex flex-col gap-5', rightSidebarCollapsed ? 'opacity-0 w-0' : 'min-w-[340px]')}>
-                <WorkspaceScheduleResultsPanel
-                  sessions={sessions || []}
-                  activeSessionId={activeSessionId}
-                  onSelectSession={setSessionOverrideId}
-                  onReturnToLive={() => setSessionOverrideId(null)}
-                />
-                <WorkspaceSchedulesPanel
-                  workspaceId={singleWorkspaceId}
-                  currentSessionId={resumeSessionId}
-                />
+                <div className="rounded-2xl border border-glass-border/70 bg-white/[0.03] shadow-[0_12px_28px_rgba(0,0,0,0.22)]">
+                  <button
+                    type="button"
+                    onClick={() => setAutomationsCollapsed((prev) => !prev)}
+                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+                  >
+                    <div>
+                      <div className="text-sm font-semibold text-white/90">Automations</div>
+                      <div className="text-xs text-white/40">Schedules, inbox, and recurring runs.</div>
+                    </div>
+                    <svg
+                      className={clsx(
+                        'h-4 w-4 text-white/60 transition-transform',
+                        automationsCollapsed ? '' : 'rotate-180'
+                      )}
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                    </svg>
+                  </button>
+                  <div className={clsx('px-5 pb-6', automationsCollapsed ? 'hidden' : 'block')}>
+                    <div className="flex flex-col gap-5">
+                      <WorkspaceScheduleResultsPanel
+                        sessions={sessions || []}
+                        activeSessionId={activeSessionId}
+                        onSelectSession={setSessionOverrideId}
+                        onReturnToLive={() => setSessionOverrideId(null)}
+                        variant="embedded"
+                      />
+                      <WorkspaceSchedulesPanel
+                        workspaceId={singleWorkspaceId}
+                        currentSessionId={resumeSessionId}
+                        variant="embedded"
+                      />
+                    </div>
+                  </div>
+                </div>
                 <ToolTimeline events={toolEvents} />
                 <div className="rounded-2xl border border-glass-border/70 bg-white/[0.03] shadow-[0_12px_28px_rgba(0,0,0,0.22)]">
                   <button
