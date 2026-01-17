@@ -569,7 +569,9 @@ const WorkspacePageNew = () => {
             <aside
               className={clsx(
                 'sticky top-[76px] relative flex h-[calc(100vh-76px)] flex-shrink-0 flex-col gap-4 border-l border-glass-border glass transition-all duration-300 ease-in-out',
-                rightSidebarCollapsed ? 'w-0 overflow-hidden border-l-0 p-0' : 'w-[440px] overflow-y-auto p-5'
+                rightSidebarCollapsed
+                  ? 'w-0 overflow-hidden border-l-0 p-0'
+                  : 'w-[360px] overflow-y-auto p-6 sm:w-[420px] lg:w-[520px]'
               )}
             >
               <SidebarToggle
@@ -578,9 +580,9 @@ const WorkspacePageNew = () => {
                 side="right"
                 label="sidebar"
               />
-              <div className={clsx('flex flex-col gap-4', rightSidebarCollapsed ? 'opacity-0 w-0' : 'min-w-[320px]')}>
+              <div className={clsx('flex flex-col gap-5', rightSidebarCollapsed ? 'opacity-0 w-0' : 'min-w-[340px]')}>
                 <ToolTimeline events={toolEvents} />
-                <div className="rounded-2xl border border-glass-border/70 bg-white/[0.02]">
+                <div className="rounded-2xl border border-glass-border/70 bg-white/[0.03] shadow-[0_12px_28px_rgba(0,0,0,0.22)]">
                   <button
                     type="button"
                     onClick={() => setSettingsCollapsed((prev) => !prev)}
@@ -602,8 +604,8 @@ const WorkspacePageNew = () => {
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                     </svg>
                   </button>
-                  <div className={clsx('px-4 pb-4', settingsCollapsed ? 'hidden' : 'block')}>
-                    <div className="flex flex-col gap-4">
+                  <div className={clsx('px-5 pb-6', settingsCollapsed ? 'hidden' : 'block')}>
+                    <div className="flex flex-col gap-5">
                       <WorkspaceApiKeyPanel workspaceId={singleWorkspaceId} />
                       <WorkspacePersonalizationPanel workspaceId={singleWorkspaceId} />
                       <WorkspacePluginsPanel workspaceId={singleWorkspaceId} />
