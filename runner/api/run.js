@@ -552,7 +552,7 @@ async function main() {
         const resultText = extractResultText(msg.result).trim();
         if (resultText) {
           assistantText = assistantText
-            ? `${assistantText}\n${resultText}`
+            ? assistantText + '\n' + resultText
             : resultText;
           hasCommandFeedback = true;
           await postEvents([{ type: 'text', payload: { content: resultText } }]);
