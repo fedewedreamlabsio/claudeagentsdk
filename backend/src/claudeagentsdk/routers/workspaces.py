@@ -14,6 +14,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse, PlainTextResponse
+import httpx
 from sqlalchemy import or_
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -60,6 +61,22 @@ logger = logging.getLogger(__name__)
 MAX_PLUGIN_ARCHIVE_SIZE_BYTES = 50 * 1024 * 1024  # 50MB
 MCP_CONFIG_FILENAME = ".mcp.json"
 MAX_SNAPSHOT_SIZE_BYTES = 50 * 1024 * 1024  # 50MB
+MARKETPLACE_MANIFEST_PATH = Path(".claude-plugin") / "marketplace.json"
+PLUGIN_MANIFEST_FIELDS = {
+    "name",
+    "description",
+    "version",
+    "author",
+    "homepage",
+    "repository",
+    "license",
+    "keywords",
+    "commands",
+    "agents",
+    "hooks",
+    "mcpServers",
+    "lspServers",
+}
 
 
 def sanitize_filename(filename: str) -> str:
@@ -92,6 +109,8 @@ def _normalize_marketplace_url(value: str) -> str:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace URL is required")
     if any(ch.isspace() for ch in trimmed):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace URL cannot contain spaces")
+    if re.fullmatch(r"[\w.-]+/[\w.-]+", trimmed):
+        return trimmed
     if trimmed.startswith("git@"):
         return trimmed
 
@@ -102,42 +121,185 @@ def _normalize_marketplace_url(value: str) -> str:
     raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace URL must be a valid http(s) or git URL")
 
 
-def _normalize_marketplace_plugin(plugin: str, version: str | None) -> str:
-    plugin_name = plugin.strip()
-    if not plugin_name:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin name is required")
-    if any(ch.isspace() for ch in plugin_name):
+def _parse_plugin_spec(plugin: str, version: str | None) -> tuple[str, str | None]:
+    trimmed = plugin.strip()
+    if any(ch.isspace() for ch in trimmed):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin name cannot contain spaces")
-
-    version_value = (version or "").strip()
-    if version_value and "@" not in plugin_name:
-        return f"{plugin_name}@{version_value}"
-    return plugin_name
-
-
-def _format_cli_output(result: subprocess.CompletedProcess) -> str:
-    return "\n".join(filter(None, [result.stdout, result.stderr])).strip()
-
-
-def _is_unknown_marketplace_flag(output: str) -> bool:
-    if not output:
-        return False
-    lowered = output.lower()
-    return "--marketplace" in lowered and any(token in lowered for token in ("unknown option", "unknown flag", "unknown argument"))
+    if "@" in trimmed:
+        name, spec_version = trimmed.split("@", 1)
+    else:
+        name, spec_version = trimmed, None
+    resolved_version = version or spec_version
+    if not name:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin name is required")
+    return name, resolved_version
 
 
-def _run_claude_command(command: list[str]) -> subprocess.CompletedProcess:
+def _build_manifest_from_entry(entry: dict, base_manifest: dict | None) -> dict:
+    entry_manifest = {key: entry[key] for key in PLUGIN_MANIFEST_FIELDS if key in entry}
+    if base_manifest:
+        merged = {**base_manifest, **entry_manifest}
+    else:
+        merged = entry_manifest
+    merged.setdefault("name", entry.get("name"))
+    return merged
+
+
+def _write_plugin_manifest(plugin_root: Path, manifest: dict) -> None:
+    manifest_dir = plugin_root / ".claude-plugin"
+    manifest_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = manifest_dir / "plugin.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+
+def _load_json_from_file(path: Path) -> dict:
     try:
-        return subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
+        return json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace JSON is invalid") from exc
+
+
+def _fetch_marketplace_json(url: str) -> dict:
+    try:
+        response = httpx.get(url, timeout=20.0)
+    except httpx.RequestError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Failed to fetch marketplace") from exc
+    if response.status_code >= 400:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Marketplace fetch failed")
+    if response.content and len(response.content) > MAX_PLUGIN_ARCHIVE_SIZE_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Marketplace file too large")
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace JSON is invalid") from exc
+
+
+def _clone_git_repo(repo_url: str, ref: str | None, tempdirs: list[tempfile.TemporaryDirectory]) -> Path:
+    tmp = tempfile.TemporaryDirectory()
+    tempdirs.append(tmp)
+    dest = Path(tmp.name) / "repo"
+    command = ["git", "clone", "--depth", "1"]
+    if ref:
+        command.extend(["--branch", ref])
+    command.extend([repo_url, str(dest)])
+    try:
+        subprocess.run(command, capture_output=True, text=True, check=True, timeout=120)
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Claude CLI not found") from exc
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="git is not installed") from exc
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or "Failed to clone repository").strip()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail) from exc
     except subprocess.TimeoutExpired as exc:
-        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail="Plugin install timed out") from exc
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail="Repository clone timed out") from exc
+    return dest
+
+
+def _resolve_github_repo(value: str) -> str | None:
+    if re.fullmatch(r"[\w.-]+/[\w.-]+", value):
+        return value
+    parsed = urlparse(value)
+    if parsed.netloc.endswith("github.com"):
+        parts = [part for part in parsed.path.split("/") if part]
+        if len(parts) >= 2:
+            repo = f"{parts[0]}/{parts[1].removesuffix('.git')}"
+            return repo
+    return None
+
+
+def _load_marketplace_catalog(
+    marketplace_url: str,
+    tempdirs: list[tempfile.TemporaryDirectory],
+) -> tuple[dict, Path | None, str | None]:
+    parsed = urlparse(marketplace_url)
+    if parsed.scheme in {"http", "https"} and parsed.path.lower().endswith(".json"):
+        base_url = marketplace_url.split("#", 1)[0]
+        catalog = _fetch_marketplace_json(base_url)
+        plugin_root_setting = (catalog.get("metadata") or {}).get("pluginRoot") if isinstance(catalog, dict) else None
+        return catalog, None, plugin_root_setting
+
+    base_url, _, ref = marketplace_url.partition("#")
+    repo = _resolve_github_repo(base_url)
+    if repo:
+        repo_url = f"https://github.com/{repo}.git"
+    else:
+        repo_url = base_url
+
+    repo_root = _clone_git_repo(repo_url, ref or None, tempdirs)
+    marketplace_path = repo_root / MARKETPLACE_MANIFEST_PATH
+    if not marketplace_path.exists():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace file not found")
+    catalog = _load_json_from_file(marketplace_path)
+    plugin_root_setting = (catalog.get("metadata") or {}).get("pluginRoot") if isinstance(catalog, dict) else None
+    return catalog, repo_root, plugin_root_setting
+
+
+def _resolve_relative_plugin_source(source: str, marketplace_root: Path, plugin_root_setting: str | None) -> Path:
+    base = marketplace_root
+    if plugin_root_setting:
+        plugin_root_path = Path(plugin_root_setting)
+        if plugin_root_path.is_absolute():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace pluginRoot must be relative")
+        base = (base / plugin_root_setting).resolve()
+        try:
+            base.relative_to(marketplace_root.resolve())
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace pluginRoot escapes repository") from exc
+        if not base.exists():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace pluginRoot not found")
+    resolved = (base / source).resolve()
+    try:
+        resolved.relative_to(base)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin source escapes marketplace root") from exc
+    return resolved
+
+
+def _resolve_plugin_source(
+    entry: dict,
+    marketplace_root: Path | None,
+    plugin_root_setting: str | None,
+    requested_ref: str | None,
+    tempdirs: list[tempfile.TemporaryDirectory],
+) -> Path:
+    source = entry.get("source")
+    if isinstance(source, str):
+        if marketplace_root is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Marketplace must be a git repository when using relative plugin sources",
+            )
+        return _resolve_relative_plugin_source(source, marketplace_root, plugin_root_setting)
+
+    if not isinstance(source, dict):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin source is invalid")
+
+    source_type = source.get("source")
+    if source_type == "github":
+        repo = source.get("repo")
+        if not repo:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin repo is required")
+        repo_url = f"https://github.com/{repo}.git"
+    elif source_type == "url":
+        repo_url = source.get("url")
+        if not repo_url:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin URL is required")
+    else:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported plugin source type")
+
+    ref = requested_ref or source.get("ref")
+    repo_root = _clone_git_repo(repo_url, ref, tempdirs)
+    plugin_path = source.get("path")
+    if plugin_path:
+        plugin_path_obj = Path(plugin_path)
+        if plugin_path_obj.is_absolute():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin path must be relative")
+        resolved = (repo_root / plugin_path).resolve()
+        try:
+            resolved.relative_to(repo_root.resolve())
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin path escapes repository") from exc
+        return resolved
+    return repo_root
 
 
 def _import_skill_archive(extract_root: Path, plugins_root: Path, workspace: Workspace) -> tuple[str, Path]:
@@ -992,60 +1154,51 @@ def install_marketplace_plugin(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
 
     marketplace_url = _normalize_marketplace_url(payload.marketplace_url)
-    plugin_spec = _normalize_marketplace_plugin(payload.plugin, payload.version)
+    plugin_name, requested_ref = _parse_plugin_spec(payload.plugin, payload.version)
 
     plugins_root = get_workspace_plugins_root(workspace)
     _ensure_within_workspace(workspace, plugins_root)
 
-    settings = get_settings()
-    cli_path = settings.claude_cli_path
+    tempdirs: list[tempfile.TemporaryDirectory] = []
+    try:
+        catalog, marketplace_root, plugin_root_setting = _load_marketplace_catalog(marketplace_url, tempdirs)
+        if not isinstance(catalog, dict):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace catalog is invalid")
+        entries = catalog.get("plugins")
+        if not isinstance(entries, list):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace catalog has no plugins")
 
-    command = [
-        cli_path,
-        "marketplace",
-        "plugins",
-        "install",
-        plugin_spec,
-        "--marketplace",
-        marketplace_url,
-        "--directory",
-        str(plugins_root),
-    ]
-
-    logger.info("Installing marketplace plugin '%s' for workspace %s", plugin_spec, workspace_id)
-
-    result = _run_claude_command(command)
-    output = _format_cli_output(result)
-
-    if result.returncode != 0 and _is_unknown_marketplace_flag(output):
-        add_command = [cli_path, "marketplace", "add", marketplace_url]
-        add_result = _run_claude_command(add_command)
-        add_output = _format_cli_output(add_result)
-        if add_result.returncode != 0:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=add_output or "Failed to add marketplace",
-            )
-
-        install_command = [
-            cli_path,
-            "marketplace",
-            "plugins",
-            "install",
-            plugin_spec,
-            "--directory",
-            str(plugins_root),
-        ]
-        result = _run_claude_command(install_command)
-        output = "\n".join(filter(None, [add_output, _format_cli_output(result)])).strip()
-
-    if result.returncode != 0:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=output or "Plugin installation failed",
+        entry = next(
+            (item for item in entries if isinstance(item, dict) and item.get("name") == plugin_name),
+            None,
         )
+        if not entry:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Plugin not found in marketplace")
 
-    return MarketplacePluginInstallResponse(success=True, output=output or "Installed")
+        plugin_root = _resolve_plugin_source(entry, marketplace_root, plugin_root_setting, requested_ref, tempdirs)
+        if not plugin_root.exists() or not plugin_root.is_dir():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin source is missing")
+
+        dest = plugins_root / plugin_name
+        dest = _ensure_within_workspace(workspace, dest)
+        if dest.exists():
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Plugin already installed")
+
+        shutil.copytree(plugin_root, dest)
+
+        strict_mode = entry.get("strict", True)
+        manifest = load_plugin_manifest(dest)
+        if manifest is None and strict_mode:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin manifest not found")
+
+        merged_manifest = _build_manifest_from_entry(entry, manifest)
+        _write_plugin_manifest(dest, merged_manifest)
+
+        output = f"Installed {plugin_name}"
+        return MarketplacePluginInstallResponse(success=True, output=output)
+    finally:
+        for tmp in tempdirs:
+            tmp.cleanup()
 
 
 @router.delete("/{workspace_id}/plugins/{plugin_name}", status_code=status.HTTP_204_NO_CONTENT)

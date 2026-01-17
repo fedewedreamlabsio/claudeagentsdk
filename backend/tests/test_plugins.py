@@ -1,6 +1,5 @@
 import io
 import os
-import subprocess
 import zipfile
 from contextlib import asynccontextmanager
 
@@ -141,7 +140,7 @@ async def test_upload_skill_zip_converted_to_plugin():
         assert "my-skill" in names
 
 
-async def test_install_marketplace_plugin(monkeypatch):
+async def test_install_marketplace_plugin(monkeypatch, tmp_path):
     async with build_client() as client:
         headers = auth_headers(email="marketplace@example.com")
 
@@ -153,21 +152,36 @@ async def test_install_marketplace_plugin(monkeypatch):
         assert ws_resp.status_code == 201, ws_resp.text
         workspace_id = ws_resp.json()["id"]
 
-        calls = []
+        marketplace_root = tmp_path / "marketplace"
+        plugin_root = marketplace_root / "plugins" / "demo-plugin"
+        manifest_dir = plugin_root / ".claude-plugin"
+        manifest_dir.mkdir(parents=True, exist_ok=True)
+        (manifest_dir / "plugin.json").write_text('{"name": "demo-plugin", "version": "1.0.0"}')
 
-        def fake_run(cmd, capture_output, text, timeout):
-            calls.append(cmd)
-            if len(calls) == 1:
-                return subprocess.CompletedProcess(cmd, 2, stdout="", stderr="error: unknown option '--marketplace'\n")
-            return subprocess.CompletedProcess(cmd, 0, stdout="Installed", stderr="")
+        marketplace_json = {
+            "name": "demo-marketplace",
+            "owner": {"name": "Demo"},
+            "plugins": [
+                {
+                    "name": "demo-plugin",
+                    "source": "./plugins/demo-plugin",
+                    "description": "Demo plugin",
+                }
+            ],
+        }
 
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        from claudeagentsdk.routers import workspaces as workspaces_router
+
+        def fake_load_marketplace_catalog(_url, _tempdirs):
+            return marketplace_json, marketplace_root, None
+
+        monkeypatch.setattr(workspaces_router, "_load_marketplace_catalog", fake_load_marketplace_catalog)
 
         resp = await client.post(
             f"/api/workspaces/{workspace_id}/plugins/marketplace",
             json={
                 "marketplace_url": "https://github.com/EveryInc/compound-engineering-plugin.git",
-                "plugin": "compound-engineering-plugin",
+                "plugin": "demo-plugin",
             },
             headers=headers,
         )
@@ -175,8 +189,8 @@ async def test_install_marketplace_plugin(monkeypatch):
         body = resp.json()
         assert body["success"] is True
         assert "Installed" in body["output"]
-        assert calls[0][1:5] == ["marketplace", "plugins", "install", "compound-engineering-plugin"]
-        assert "--marketplace" in calls[0]
-        assert calls[1][1:3] == ["marketplace", "add"]
-        assert calls[2][1:5] == ["marketplace", "plugins", "install", "compound-engineering-plugin"]
-        assert "--marketplace" not in calls[2]
+
+        list_resp = await client.get(f"/api/workspaces/{workspace_id}/plugins", headers=headers)
+        assert list_resp.status_code == 200, list_resp.text
+        plugin_names = [item["plugin_name"] for item in list_resp.json()]
+        assert "demo-plugin" in plugin_names
