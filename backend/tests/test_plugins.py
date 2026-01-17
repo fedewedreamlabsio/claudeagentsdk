@@ -153,10 +153,12 @@ async def test_install_marketplace_plugin(monkeypatch):
         assert ws_resp.status_code == 201, ws_resp.text
         workspace_id = ws_resp.json()["id"]
 
-        captured = {}
+        calls = []
 
         def fake_run(cmd, capture_output, text, timeout):
-            captured["cmd"] = cmd
+            calls.append(cmd)
+            if len(calls) == 1:
+                return subprocess.CompletedProcess(cmd, 2, stdout="", stderr="error: unknown option '--marketplace'\n")
             return subprocess.CompletedProcess(cmd, 0, stdout="Installed", stderr="")
 
         monkeypatch.setattr(subprocess, "run", fake_run)
@@ -173,5 +175,8 @@ async def test_install_marketplace_plugin(monkeypatch):
         body = resp.json()
         assert body["success"] is True
         assert "Installed" in body["output"]
-        assert captured["cmd"][1:5] == ["marketplace", "plugins", "install", "compound-engineering-plugin"]
-        assert "--marketplace" in captured["cmd"]
+        assert calls[0][1:5] == ["marketplace", "plugins", "install", "compound-engineering-plugin"]
+        assert "--marketplace" in calls[0]
+        assert calls[1][1:3] == ["marketplace", "add"]
+        assert calls[2][1:5] == ["marketplace", "plugins", "install", "compound-engineering-plugin"]
+        assert "--marketplace" not in calls[2]

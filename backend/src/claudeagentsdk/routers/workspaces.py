@@ -115,6 +115,31 @@ def _normalize_marketplace_plugin(plugin: str, version: str | None) -> str:
     return plugin_name
 
 
+def _format_cli_output(result: subprocess.CompletedProcess) -> str:
+    return "\n".join(filter(None, [result.stdout, result.stderr])).strip()
+
+
+def _is_unknown_marketplace_flag(output: str) -> bool:
+    if not output:
+        return False
+    lowered = output.lower()
+    return "--marketplace" in lowered and any(token in lowered for token in ("unknown option", "unknown flag", "unknown argument"))
+
+
+def _run_claude_command(command: list[str]) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Claude CLI not found") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail="Plugin install timed out") from exc
+
+
 def _import_skill_archive(extract_root: Path, plugins_root: Path, workspace: Workspace) -> tuple[str, Path]:
     """Convert a skill-only export archive into a minimal plugin.
 
@@ -989,19 +1014,31 @@ def install_marketplace_plugin(
 
     logger.info("Installing marketplace plugin '%s' for workspace %s", plugin_spec, workspace_id)
 
-    try:
-        result = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Claude CLI not found") from exc
-    except subprocess.TimeoutExpired as exc:
-        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail="Plugin install timed out") from exc
+    result = _run_claude_command(command)
+    output = _format_cli_output(result)
 
-    output = "\n".join(filter(None, [result.stdout, result.stderr])).strip()
+    if result.returncode != 0 and _is_unknown_marketplace_flag(output):
+        add_command = [cli_path, "marketplace", "add", marketplace_url]
+        add_result = _run_claude_command(add_command)
+        add_output = _format_cli_output(add_result)
+        if add_result.returncode != 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=add_output or "Failed to add marketplace",
+            )
+
+        install_command = [
+            cli_path,
+            "marketplace",
+            "plugins",
+            "install",
+            plugin_spec,
+            "--directory",
+            str(plugins_root),
+        ]
+        result = _run_claude_command(install_command)
+        output = "\n".join(filter(None, [add_output, _format_cli_output(result)])).strip()
+
     if result.returncode != 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
