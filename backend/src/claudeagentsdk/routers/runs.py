@@ -147,7 +147,7 @@ def create_run(
 
     sandbox_id: str | None = None
     if workspace_session and workspace_session.id:
-        cutoff = _utc_now() - timedelta(minutes=25)
+        cutoff = _utc_now() - timedelta(hours=3, minutes=5)
         previous = (
             session.query(AgentRun)
             .filter(

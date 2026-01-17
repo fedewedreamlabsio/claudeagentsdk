@@ -46,7 +46,7 @@ export default async function handler(req, res) {
     return;
   }
 
-  const { runId, timeout = '20m', vcpus = 2 } = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+  const { runId, timeout = '3h5m', vcpus = 2 } = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
   if (!runId) {
     res.status(400).json({ error: 'runId is required' });
     return;
