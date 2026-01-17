@@ -18,4 +18,19 @@ describe('Composer', () => {
     fireEvent.keyDown(textarea, { key: 'Tab' });
     expect(textarea.value).toBe('/deploy ');
   });
+
+  it('normalizes slash commands and matches from trimmed input', () => {
+    const onSend = vi.fn().mockReturnValue(true);
+    render(
+      <Composer
+        onSend={onSend}
+        slashCommands={[{ command: 'plugin:sync' }, 'deploy']}
+      />,
+    );
+
+    const textarea = screen.getByPlaceholderText(/ask claude/i);
+    fireEvent.change(textarea, { target: { value: '   /pl' } });
+
+    expect(screen.getByText('/plugin:sync')).toBeInTheDocument();
+  });
 });

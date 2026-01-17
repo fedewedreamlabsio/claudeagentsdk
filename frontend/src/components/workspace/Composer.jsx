@@ -1,19 +1,15 @@
 import { useMemo, useState } from 'react';
 
+import { buildSlashSuggestions } from '../../utils/slashCommands.js';
+
 const Composer = ({ onSend, disabled, compact = false, slashCommands = [] }) => {
   const [value, setValue] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const suggestions = useMemo(() => {
-    if (!value.startsWith('/')) return [];
-    const token = value.split(/\s+/)[0];
-    if (!token.startsWith('/')) return [];
-    const unique = Array.from(new Set(slashCommands.filter(Boolean)));
-    const filtered = token === '/'
-      ? unique
-      : unique.filter((command) => command.startsWith(token));
-    return filtered.slice(0, 8);
-  }, [slashCommands, value]);
+  const suggestions = useMemo(
+    () => buildSlashSuggestions(value, slashCommands, 8),
+    [slashCommands, value],
+  );
 
   const handleSelectCommand = (command) => {
     setValue(`${command} `);

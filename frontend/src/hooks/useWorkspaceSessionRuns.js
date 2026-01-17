@@ -3,6 +3,7 @@ import { useAuth } from '@clerk/clerk-react';
 
 import { api } from '../api/client.js';
 import useWorkspaceSessionStore from '../store/useWorkspaceSessionStore.js';
+import { normalizeSlashCommands } from '../utils/slashCommands.js';
 
 const apiBase =
   import.meta.env.VITE_API_URL ||
@@ -38,6 +39,35 @@ const MAX_SSE_BUFFER = 4 * 1024 * 1024;
 const MAX_RECONNECT_ATTEMPTS = 10;
 const storage =
   typeof window !== 'undefined' ? window.localStorage : undefined;
+const SLASH_COMMANDS_STORAGE_PREFIX = 'workspace-slash-commands:';
+
+const slashCommandsKeyFor = (workspaceId) =>
+  workspaceId ? `${SLASH_COMMANDS_STORAGE_PREFIX}${workspaceId}` : null;
+
+const loadCachedSlashCommands = (workspaceId) => {
+  if (!storage) return [];
+  const key = slashCommandsKeyFor(workspaceId);
+  if (!key) return [];
+  try {
+    const raw = storage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return normalizeSlashCommands(parsed);
+  } catch {
+    return [];
+  }
+};
+
+const storeSlashCommands = (workspaceId, commands) => {
+  if (!storage) return;
+  const key = slashCommandsKeyFor(workspaceId);
+  if (!key) return;
+  try {
+    storage.setItem(key, JSON.stringify(commands));
+  } catch {
+    // Ignore storage write errors.
+  }
+};
 
 const sanitizeLimit = (value, fallback) => {
   const parsed = Number(value);
@@ -293,7 +323,7 @@ export const useWorkspaceSession = (options) => {
     setMessageLimit(initialMessageLimit);
     messageLimitRef.current = initialMessageLimit;
     setHasMoreMessages(false);
-    setSlashCommands([]);
+    setSlashCommands(loadCachedSlashCommands(workspaceId));
   }, [workspaceId, initialMessageLimit]);
 
   useEffect(() => {
@@ -603,9 +633,10 @@ export const useWorkspaceSession = (options) => {
     }
 
     if (eventType === 'system') {
-      const availableCommands = payload.slash_commands;
-      if (Array.isArray(availableCommands) && availableCommands.length) {
+      const availableCommands = normalizeSlashCommands(payload.slash_commands || payload.slashCommands);
+      if (availableCommands.length) {
         setSlashCommands(availableCommands);
+        storeSlashCommands(workspaceIdRef.current, availableCommands);
       }
       const content = payload.content || payload.message || '';
       const trimmedContent = typeof content === 'string' ? content.trim() : '';

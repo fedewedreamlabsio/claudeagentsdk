@@ -314,6 +314,39 @@ function extractResultText(result) {
   }
 }
 
+let lastSlashCommandsKey = null;
+
+function extractSlashCommands(msg) {
+  const candidates = [
+    msg?.slash_commands,
+    msg?.slashCommands,
+    msg?.message?.slash_commands,
+    msg?.message?.slashCommands,
+    msg?.result?.slash_commands,
+    msg?.result?.slashCommands,
+  ];
+  for (const candidate of candidates) {
+    if (Array.isArray(candidate) && candidate.length) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+async function maybePublishSlashCommands(msg) {
+  const slashCommands = extractSlashCommands(msg);
+  if (!slashCommands) return;
+  let key = '';
+  try {
+    key = JSON.stringify(slashCommands);
+  } catch {
+    key = String(slashCommands.length);
+  }
+  if (key && key === lastSlashCommandsKey) return;
+  lastSlashCommandsKey = key;
+  await postSystemEvent({ subtype: 'init', slash_commands: slashCommands });
+}
+
 function transformMcpConfig(data) {
   const entries = (data && typeof data === 'object' && data.mcpServers && typeof data.mcpServers === 'object') ? data.mcpServers : data;
   if (!entries || typeof entries !== 'object') return undefined;
@@ -508,6 +541,7 @@ async function main() {
   let clearNoticeSent = false;
 
   for await (const msg of q) {
+    await maybePublishSlashCommands(msg);
     if (msg.type === 'assistant') {
       const chunk = extractText(msg.message);
       if (chunk) {
@@ -520,12 +554,6 @@ async function main() {
     }
 
     if (msg.type === 'system') {
-      const slashCommands = Array.isArray(msg.slash_commands)
-        ? msg.slash_commands
-        : (Array.isArray(msg.slashCommands) ? msg.slashCommands : null);
-      if (slashCommands && slashCommands.length) {
-        await postSystemEvent({ subtype: 'init', slash_commands: slashCommands });
-      }
       if (IS_SLASH_COMMAND && msg.subtype === 'compact_boundary' && !compactNoticeSent) {
         compactNoticeSent = true;
         await postSystemEvent({

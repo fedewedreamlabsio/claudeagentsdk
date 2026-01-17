@@ -1,20 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
 
+import { buildSlashSuggestions } from '../utils/slashCommands.js';
 const MobileComposer = ({ onSend, disabled, isProcessing, slashCommands = [] }) => {
   const [value, setValue] = useState('');
   const textareaRef = useRef(null);
 
-  const suggestions = useMemo(() => {
-    if (!value.startsWith('/')) return [];
-    const token = value.split(/\s+/)[0];
-    if (!token.startsWith('/')) return [];
-    const unique = Array.from(new Set(slashCommands.filter(Boolean)));
-    const filtered = token === '/'
-      ? unique
-      : unique.filter((command) => command.startsWith(token));
-    return filtered.slice(0, 6);
-  }, [slashCommands, value]);
+  const suggestions = useMemo(
+    () => buildSlashSuggestions(value, slashCommands, 6),
+    [slashCommands, value],
+  );
 
   // Auto-resize textarea
   useEffect(() => {
