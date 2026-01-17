@@ -8,6 +8,7 @@ vi.mock('../../api/client.js', () => ({
       { plugin_name: 'demo-plugin', manifest: { name: 'demo-plugin', version: '0.1.0', description: 'Demo plugin' } },
     ] }),
     uploadPlugin: vi.fn().mockResolvedValue({ data: {} }),
+    installMarketplacePlugin: vi.fn().mockResolvedValue({ data: { success: true, output: 'Installed' } }),
     deletePlugin: vi.fn().mockResolvedValue({}),
     getMcpConfig: vi.fn().mockResolvedValue({ data: { entries: { 'n8n-mcp': { url: 'https://api.example' } }, exists: true } }),
     upsertMcpConfig: vi.fn().mockResolvedValue({ data: {} }),

@@ -3,11 +3,13 @@ import json
 import logging
 import re
 import shutil
+import subprocess
 import tempfile
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List
+from urllib.parse import urlparse
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
@@ -43,6 +45,8 @@ from ..schemas import (
     WorkspaceRead,
     WorkspaceAPIKeyRead,
     WorkspaceAPIKeyWrite,
+    MarketplacePluginInstallRequest,
+    MarketplacePluginInstallResponse,
     WorkspaceSettingsRead,
     WorkspaceSettingsUpdate,
 )
@@ -80,6 +84,35 @@ def _ensure_within_workspace(workspace: Workspace, path: Path) -> Path:
     except ValueError:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid path")
     return resolved
+
+
+def _normalize_marketplace_url(value: str) -> str:
+    trimmed = value.strip()
+    if not trimmed:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace URL is required")
+    if any(ch.isspace() for ch in trimmed):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace URL cannot contain spaces")
+    if trimmed.startswith("git@"):
+        return trimmed
+
+    parsed = urlparse(trimmed)
+    if parsed.scheme in {"http", "https", "ssh", "git", "git+ssh", "git+https"}:
+        return trimmed
+
+    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace URL must be a valid http(s) or git URL")
+
+
+def _normalize_marketplace_plugin(plugin: str, version: str | None) -> str:
+    plugin_name = plugin.strip()
+    if not plugin_name:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin name is required")
+    if any(ch.isspace() for ch in plugin_name):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin name cannot contain spaces")
+
+    version_value = (version or "").strip()
+    if version_value and "@" not in plugin_name:
+        return f"{plugin_name}@{version_value}"
+    return plugin_name
 
 
 def _import_skill_archive(extract_root: Path, plugins_root: Path, workspace: Workspace) -> tuple[str, Path]:
@@ -920,6 +953,62 @@ async def upload_plugin(
         "plugin_name": plugin_name,
         "manifest": manifest,
     }
+
+
+@router.post("/{workspace_id}/plugins/marketplace", response_model=MarketplacePluginInstallResponse)
+def install_marketplace_plugin(
+    workspace_id: UUID,
+    payload: MarketplacePluginInstallRequest,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    marketplace_url = _normalize_marketplace_url(payload.marketplace_url)
+    plugin_spec = _normalize_marketplace_plugin(payload.plugin, payload.version)
+
+    plugins_root = get_workspace_plugins_root(workspace)
+    _ensure_within_workspace(workspace, plugins_root)
+
+    settings = get_settings()
+    cli_path = settings.claude_cli_path
+
+    command = [
+        cli_path,
+        "marketplace",
+        "plugins",
+        "install",
+        plugin_spec,
+        "--marketplace",
+        marketplace_url,
+        "--directory",
+        str(plugins_root),
+    ]
+
+    logger.info("Installing marketplace plugin '%s' for workspace %s", plugin_spec, workspace_id)
+
+    try:
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Claude CLI not found") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail="Plugin install timed out") from exc
+
+    output = "\n".join(filter(None, [result.stdout, result.stderr])).strip()
+    if result.returncode != 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=output or "Plugin installation failed",
+        )
+
+    return MarketplacePluginInstallResponse(success=True, output=output or "Installed")
 
 
 @router.delete("/{workspace_id}/plugins/{plugin_name}", status_code=status.HTTP_204_NO_CONTENT)

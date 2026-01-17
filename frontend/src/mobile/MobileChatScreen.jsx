@@ -33,6 +33,7 @@ const MobileChatInner = ({ workspaceId, workspaceName, userApiKey, loadingUserAp
     reconnect,
     syncNow,
     runnerStatus,
+    slashCommands = [],
   } = useWorkspaceSession({
     workspaceId,
     sessionId,
@@ -179,6 +180,7 @@ const MobileChatInner = ({ workspaceId, workspaceName, userApiKey, loadingUserAp
         onSend={(content) => sendMessage(content)}
         disabled={!canSend}
         isProcessing={isProcessing}
+        slashCommands={slashCommands}
       />
 
       <MobileAccountSheet open={showAccount} onClose={() => setShowAccount(false)} />

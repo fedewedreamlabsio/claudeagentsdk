@@ -307,6 +307,7 @@ const WorkspacePageNew = () => {
     reconnect,
     syncNow,
     runnerStatus,
+    slashCommands = [],
   } = useWorkspaceSession({
     workspaceId: canConnectSession ? singleWorkspaceId : null,
     sessionId: resumeSessionId,
@@ -538,6 +539,7 @@ const WorkspacePageNew = () => {
                     connectionStatus === 'disconnected' ||
                     connectionStatus === 'error'
                   }
+                  slashCommands={slashCommands}
                 />
               </div>
             </div>

@@ -80,6 +80,8 @@ export const api = {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
   },
+  installMarketplacePlugin: (workspaceId, payload) =>
+    client.post(`/api/workspaces/${workspaceId}/plugins/marketplace`, payload),
   deletePlugin: (workspaceId, pluginName) =>
     client.delete(`/api/workspaces/${workspaceId}/plugins/${encodeURIComponent(pluginName)}`),
 

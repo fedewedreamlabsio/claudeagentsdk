@@ -1,7 +1,24 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
-const Composer = ({ onSend, disabled, compact = false }) => {
+const Composer = ({ onSend, disabled, compact = false, slashCommands = [] }) => {
   const [value, setValue] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  const suggestions = useMemo(() => {
+    if (!value.startsWith('/')) return [];
+    const token = value.split(/\s+/)[0];
+    if (!token.startsWith('/')) return [];
+    const unique = Array.from(new Set(slashCommands.filter(Boolean)));
+    const filtered = token === '/'
+      ? unique
+      : unique.filter((command) => command.startsWith(token));
+    return filtered.slice(0, 8);
+  }, [slashCommands, value]);
+
+  const handleSelectCommand = (command) => {
+    setValue(`${command} `);
+    setActiveIndex(0);
+  };
 
   const handleSubmit = () => {
     if (!value.trim()) return;
@@ -18,6 +35,20 @@ const Composer = ({ onSend, disabled, compact = false }) => {
         value={value}
         onChange={(event) => setValue(event.target.value)}
         onKeyDown={(event) => {
+          if (suggestions.length) {
+            if (event.key === 'ArrowDown') {
+              event.preventDefault();
+              setActiveIndex((prev) => (prev + 1) % suggestions.length);
+            }
+            if (event.key === 'ArrowUp') {
+              event.preventDefault();
+              setActiveIndex((prev) => (prev - 1 + suggestions.length) % suggestions.length);
+            }
+            if (event.key === 'Tab') {
+              event.preventDefault();
+              handleSelectCommand(suggestions[activeIndex]);
+            }
+          }
           if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
             event.preventDefault();
             handleSubmit();
@@ -46,6 +77,29 @@ const Composer = ({ onSend, disabled, compact = false }) => {
           Send
         </button>
       </div>
+      {suggestions.length > 0 && (
+        <div className={compact ? 'mt-2 rounded-xl border border-white/10 bg-black/30 p-2 text-xs' : 'mt-3 rounded-xl border border-white/10 bg-black/30 p-2 text-xs'}>
+          <div className="mb-2 text-[11px] text-white/40">Slash commands</div>
+          <ul className="space-y-1">
+            {suggestions.map((command, index) => (
+              <li key={command}>
+                <button
+                  type="button"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => handleSelectCommand(command)}
+                  className={
+                    index === activeIndex
+                      ? 'w-full rounded-lg bg-white/10 px-2 py-1 text-left text-white/90'
+                      : 'w-full rounded-lg px-2 py-1 text-left text-white/70 hover:bg-white/5'
+                  }
+                >
+                  {command}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 };

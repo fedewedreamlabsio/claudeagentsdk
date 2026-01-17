@@ -1,5 +1,6 @@
 import io
 import os
+import subprocess
 import zipfile
 from contextlib import asynccontextmanager
 
@@ -138,3 +139,39 @@ async def test_upload_skill_zip_converted_to_plugin():
         plugins = list_resp.json()
         names = [p["plugin_name"] for p in plugins]
         assert "my-skill" in names
+
+
+async def test_install_marketplace_plugin(monkeypatch):
+    async with build_client() as client:
+        headers = auth_headers(email="marketplace@example.com")
+
+        ws_resp = await client.post(
+            "/api/workspaces",
+            json={"name": "Marketplace WS", "description": "Workspace for marketplace tests"},
+            headers=headers,
+        )
+        assert ws_resp.status_code == 201, ws_resp.text
+        workspace_id = ws_resp.json()["id"]
+
+        captured = {}
+
+        def fake_run(cmd, capture_output, text, timeout):
+            captured["cmd"] = cmd
+            return subprocess.CompletedProcess(cmd, 0, stdout="Installed", stderr="")
+
+        monkeypatch.setattr(subprocess, "run", fake_run)
+
+        resp = await client.post(
+            f"/api/workspaces/{workspace_id}/plugins/marketplace",
+            json={
+                "marketplace_url": "https://github.com/EveryInc/compound-engineering-plugin.git",
+                "plugin": "compound-engineering-plugin",
+            },
+            headers=headers,
+        )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["success"] is True
+        assert "Installed" in body["output"]
+        assert captured["cmd"][1:5] == ["marketplace", "plugins", "install", "compound-engineering-plugin"]
+        assert "--marketplace" in captured["cmd"]

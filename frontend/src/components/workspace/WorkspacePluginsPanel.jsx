@@ -142,6 +142,11 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
   const [mcpHeaderName, setMcpHeaderName] = useState('');
   const [mcpHeaderTouched, setMcpHeaderTouched] = useState(false);
   const [mcpError, setMcpError] = useState(null);
+  const [marketplaceUrl, setMarketplaceUrl] = useState('');
+  const [marketplacePlugin, setMarketplacePlugin] = useState('');
+  const [marketplaceVersion, setMarketplaceVersion] = useState('');
+  const [marketplaceError, setMarketplaceError] = useState(null);
+  const [marketplaceNotice, setMarketplaceNotice] = useState(null);
   const [secretName, setSecretName] = useState('');
   const [secretValue, setSecretValue] = useState('');
   const [secretError, setSecretError] = useState(null);
@@ -218,6 +223,20 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
     },
   });
 
+  const marketplaceMutation = useMutation({
+    mutationFn: (payload) => api.installMarketplacePlugin(workspaceId, payload),
+    onSuccess: (response) => {
+      queryClient.invalidateQueries({ queryKey: ['workspace-plugins', workspaceId] });
+      setMarketplaceError(null);
+      setMarketplaceNotice(response?.data?.output || 'Installed');
+    },
+    onError: (err) => {
+      const detail = err?.response?.data?.detail || 'Failed to install plugin.';
+      setMarketplaceNotice(null);
+      setMarketplaceError(detail);
+    },
+  });
+
   const upsertMcpMutation = useMutation({
     mutationFn: ({ entries, mode }) => api.upsertMcpConfig(workspaceId, { entries, mode }),
     onSuccess: () => {
@@ -272,6 +291,28 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
       })
       .forEach((file) => uploadMutation.mutate(file));
     event.target.value = '';
+  };
+
+  const handleMarketplaceInstall = (event) => {
+    event.preventDefault();
+    const trimmedUrl = marketplaceUrl.trim();
+    const trimmedPlugin = marketplacePlugin.trim();
+    const trimmedVersion = marketplaceVersion.trim();
+    if (!trimmedUrl) {
+      setMarketplaceError('Marketplace URL is required.');
+      return;
+    }
+    if (!trimmedPlugin) {
+      setMarketplaceError('Plugin name is required.');
+      return;
+    }
+    setMarketplaceError(null);
+    setMarketplaceNotice(null);
+    marketplaceMutation.mutate({
+      marketplace_url: trimmedUrl,
+      plugin: trimmedPlugin,
+      version: trimmedVersion || null,
+    });
   };
 
   const handleDragEnter = (event) => {
@@ -397,6 +438,58 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
         <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/60">
           Export a skill from the Cloud desktop app (.skill or .zip), then upload it here.
           <span className="block mt-1 text-white/40">Skills are stored per workspace.</span>
+        </div>
+
+        <div className="rounded-xl glass-subtle">
+          <div className="border-b border-glass-border px-3 py-2.5">
+            <h3 className="text-sm font-semibold text-white/80">Marketplace</h3>
+            <p className="mt-1 text-xs text-white/40">
+              Install plugins from any marketplace URL. Reconnect to load new commands.
+            </p>
+          </div>
+          <form className="space-y-3 px-3 py-3 text-sm" onSubmit={handleMarketplaceInstall}>
+            <div className="space-y-1">
+              <label className="text-sm font-medium text-white/60">Marketplace URL</label>
+              <input
+                type="text"
+                value={marketplaceUrl}
+                onChange={(event) => setMarketplaceUrl(event.target.value)}
+                placeholder="https://github.com/your-org/your-marketplace.git"
+                className="w-full rounded-lg glass-subtle px-3 py-2 text-sm text-white/90 placeholder:text-white/30 transition-colors focus:bg-white/[0.06] focus:outline-none"
+              />
+            </div>
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="space-y-1">
+                <label className="text-sm font-medium text-white/60">Plugin name</label>
+                <input
+                  type="text"
+                  value={marketplacePlugin}
+                  onChange={(event) => setMarketplacePlugin(event.target.value)}
+                  placeholder="compound-engineering-plugin"
+                  className="w-full rounded-lg glass-subtle px-3 py-2 text-sm text-white/90 placeholder:text-white/30 transition-colors focus:bg-white/[0.06] focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-sm font-medium text-white/60">Version (optional)</label>
+                <input
+                  type="text"
+                  value={marketplaceVersion}
+                  onChange={(event) => setMarketplaceVersion(event.target.value)}
+                  placeholder="1.0.0"
+                  className="w-full rounded-lg glass-subtle px-3 py-2 text-sm text-white/90 placeholder:text-white/30 transition-colors focus:bg-white/[0.06] focus:outline-none"
+                />
+              </div>
+            </div>
+            {marketplaceError ? <p className="text-xs text-rose-400">{marketplaceError}</p> : null}
+            {marketplaceNotice ? <p className="text-xs text-emerald-400">{marketplaceNotice}</p> : null}
+            <button
+              type="submit"
+              disabled={marketplaceMutation.isPending}
+              className="w-full rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white shadow-accent-glow transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {marketplaceMutation.isPending ? 'Installing…' : 'Install plugin'}
+            </button>
+          </form>
         </div>
         <div
           className={`rounded-xl border-2 border-dashed p-4 text-center transition-all ${

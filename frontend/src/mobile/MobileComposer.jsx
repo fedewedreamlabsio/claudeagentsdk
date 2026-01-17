@@ -1,9 +1,20 @@
-import { useState, useRef, useEffect } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
 
-const MobileComposer = ({ onSend, disabled, isProcessing }) => {
+const MobileComposer = ({ onSend, disabled, isProcessing, slashCommands = [] }) => {
   const [value, setValue] = useState('');
   const textareaRef = useRef(null);
+
+  const suggestions = useMemo(() => {
+    if (!value.startsWith('/')) return [];
+    const token = value.split(/\s+/)[0];
+    if (!token.startsWith('/')) return [];
+    const unique = Array.from(new Set(slashCommands.filter(Boolean)));
+    const filtered = token === '/'
+      ? unique
+      : unique.filter((command) => command.startsWith(token));
+    return filtered.slice(0, 6);
+  }, [slashCommands, value]);
 
   // Auto-resize textarea
   useEffect(() => {
@@ -34,8 +45,31 @@ const MobileComposer = ({ onSend, disabled, isProcessing }) => {
     }
   };
 
+  const handleSelectCommand = (command) => {
+    setValue(`${command} `);
+    textareaRef.current?.focus();
+  };
+
   return (
     <div className="px-3 pb-2 pt-2 safe-area-bottom">
+      {suggestions.length > 0 && (
+        <div className="mb-2 rounded-2xl glass-subtle px-3 py-2 text-xs text-white/70">
+          <div className="mb-1 text-[10px] text-white/40">Slash commands</div>
+          <div className="flex flex-wrap gap-2">
+            {suggestions.map((command) => (
+              <button
+                key={command}
+                type="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => handleSelectCommand(command)}
+                className="rounded-full bg-white/10 px-2 py-1 text-[11px] text-white/80"
+              >
+                {command}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className={clsx(
         'flex items-end gap-2 rounded-full glass-light pl-4 pr-1.5 py-1.5 transition-shadow duration-300',
         isProcessing && 'glow-pulse'

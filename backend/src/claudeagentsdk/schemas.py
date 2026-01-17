@@ -136,6 +136,17 @@ class WorkspaceAPIKeyWrite(BaseModel):
     api_key: str
 
 
+class MarketplacePluginInstallRequest(BaseModel):
+    marketplace_url: str
+    plugin: str
+    version: Optional[str] = None
+
+
+class MarketplacePluginInstallResponse(BaseModel):
+    success: bool
+    output: str
+
+
 class UserSecretRead(BaseModel):
     id: UUID
     name: str

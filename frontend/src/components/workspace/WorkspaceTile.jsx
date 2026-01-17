@@ -65,6 +65,7 @@ const WorkspaceTile = ({
     loadOlderMessages,
     reconnect,
     runnerStatus,
+    slashCommands = [],
   } = useWorkspaceSession(
     canConnectSession
       ? {
@@ -168,6 +169,7 @@ const WorkspaceTile = ({
                 connectionStatus === 'disconnected' ||
                 connectionStatus === 'error'
               }
+              slashCommands={slashCommands}
             />
           </>
         ) : (
