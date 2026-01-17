@@ -9,9 +9,14 @@ os.environ.setdefault("DATABASE_URL", "sqlite:///./test_app.db")
 os.environ.setdefault("JWT_SECRET_KEY", "super-secret")
 os.environ.setdefault("FERNET_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 os.environ.setdefault("CLERK_TEST_MODE", "true")
+os.environ.setdefault("RESEND_API_KEY", "test-resend-key")
+os.environ.setdefault("RESEND_FROM", "reports@example.com")
 
 from app import app  # noqa: E402
+from claudeagentsdk.db import SessionLocal  # noqa: E402
 from claudeagentsdk.internal_auth import require_runner_token  # noqa: E402
+from claudeagentsdk.models import Message, MessageRole, WorkspaceSchedule  # noqa: E402
+from claudeagentsdk.run_factory import create_run_record  # noqa: E402
 
 pytestmark = pytest.mark.anyio
 
@@ -184,3 +189,69 @@ async def test_run_status_updates_and_events_stream():
         )
         assert stream_resp.status_code == 200
         assert stream_resp.headers["content-type"].startswith("text/event-stream")
+
+
+async def test_schedule_email_delivery(monkeypatch):
+    async with build_client(override_runner_token=True) as client:
+        headers = auth_headers("notify@example.com")
+        workspace_id = await _create_workspace(client, headers, name="Notify Workspace")
+
+        schedule_resp = await client.post(
+            f"/api/workspaces/{workspace_id}/schedules",
+            json={
+                "name": "Daily brief",
+                "prompt_template": "Summarize updates.",
+                "cron": "0 9 * * *",
+                "timezone": "UTC",
+                "metadata": {
+                    "email": {
+                        "recipients": ["ops@example.com"],
+                        "subject": "Briefing {{schedule}}",
+                    }
+                },
+            },
+            headers=headers,
+        )
+        assert schedule_resp.status_code == 201, schedule_resp.text
+        schedule_id = schedule_resp.json()["id"]
+
+        with SessionLocal() as db:
+            schedule = db.get(WorkspaceSchedule, schedule_id)
+            run, workspace_session = create_run_record(
+                session=db,
+                workspace=schedule.workspace,
+                user_id=schedule.user_id,
+                message="Scheduled prompt",
+                schedule_id=schedule.id,
+                session_title=f"Schedule: {schedule.name}",
+            )
+            run_id = run.id
+            db.add(
+                Message(
+                    session_id=workspace_session.id,
+                    role=MessageRole.ASSISTANT,
+                    content="Daily report content.",
+                )
+            )
+            db.commit()
+
+        sent_payloads = []
+
+        def fake_send(payload):
+            sent_payloads.append(payload)
+            return True
+
+        from claudeagentsdk.routers import runs as runs_router
+
+        monkeypatch.setattr(runs_router, "send_resend_email", fake_send)
+
+        status_resp = await client.post(
+            f"/api/runs/{run_id}/status",
+            json={"status": "completed"},
+        )
+        assert status_resp.status_code == 200, status_resp.text
+        assert sent_payloads
+        payload = sent_payloads[0]
+        assert payload["to"] == ["ops@example.com"]
+        assert "Briefing" in payload["subject"]
+        assert "Daily report content." in payload["text"]

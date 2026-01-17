@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     runner_token: str | None = Field(default=None, alias="RUNNER_TOKEN")
     runner_invoke_token: str | None = Field(default=None, alias="RUNNER_INVOKE_TOKEN")
     runner_dispatch_url: str | None = Field(default=None, alias="RUNNER_DISPATCH_URL")
+    resend_api_key: str | None = Field(default=None, alias="RESEND_API_KEY")
+    resend_from: str | None = Field(default=None, alias="RESEND_FROM")
     extra_cors_origins_raw: str | None = Field(default=None, alias="EXTRA_CORS_ORIGINS")
     permitted_static_extensions: List[str] = Field(
         default=[
@@ -119,5 +121,10 @@ def runtime_warnings(settings: Settings) -> List[str]:
         db_parent = db_path.parent
         if not db_parent.exists():
             warnings.append(f"SQLite parent directory missing: {db_parent}")
+
+    if settings.resend_api_key and not settings.resend_from:
+        warnings.append("RESEND_FROM is not configured; schedule email delivery will be disabled.")
+    if settings.resend_from and not settings.resend_api_key:
+        warnings.append("RESEND_API_KEY is not configured; schedule email delivery will be disabled.")
 
     return warnings

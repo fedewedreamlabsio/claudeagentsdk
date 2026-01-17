@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import AsyncGenerator
 from uuid import UUID
 
@@ -16,6 +17,14 @@ from ..db import get_session
 from ..dependencies import get_current_user
 from ..internal_auth import require_runner_token
 from ..api_keys import build_provider_env
+from ..emailer import (
+    build_email_payload,
+    build_output_attachment,
+    default_subject_context,
+    parse_schedule_email_settings,
+    render_subject,
+    send_resend_email,
+)
 from ..models import (
     AgentRun,
     AgentRunStatus,
@@ -26,6 +35,7 @@ from ..models import (
     User,
     Workspace,
     WorkspaceAPIKey,
+    WorkspaceSchedule,
     WorkspaceSession,
 )
 from ..schemas import RunAssistantMessageWrite, RunCreate, RunEventAppend, RunRead, RunStatusUpdate
@@ -41,6 +51,92 @@ logger = logging.getLogger(__name__)
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _build_schedule_email_payload(
+    session: Session,
+    run: AgentRun,
+    status_value: str,
+) -> dict | None:
+    if not run.schedule_id:
+        return None
+    schedule = session.get(WorkspaceSchedule, run.schedule_id)
+    if not schedule:
+        return None
+    email_settings = parse_schedule_email_settings(schedule.metadata_json)
+    if not email_settings:
+        return None
+    if status_value != AgentRunStatus.COMPLETED.value and not email_settings.send_on_error:
+        return None
+
+    workspace = session.get(Workspace, run.workspace_id)
+    if not workspace:
+        return None
+
+    recipients = list(email_settings.recipients)
+    if not recipients:
+        user = session.get(User, schedule.user_id)
+        if user and user.email:
+            recipients = [user.email]
+    if not recipients:
+        return None
+
+    assistant_text = None
+    if run.workspace_session_id:
+        assistant_message = (
+            session.query(Message)
+            .filter(
+                Message.session_id == run.workspace_session_id,
+                Message.role == MessageRole.ASSISTANT,
+            )
+            .order_by(Message.created_at.desc())
+            .first()
+        )
+        if assistant_message:
+            assistant_text = assistant_message.content
+
+    body_lines = [
+        f"Workspace: {workspace.name}",
+        f"Schedule: {schedule.name}",
+        f"Status: {status_value}",
+    ]
+    if run.error_message:
+        body_lines.append(f"Error: {run.error_message}")
+    body_lines.append("")
+    if assistant_text:
+        body_lines.append(assistant_text)
+    else:
+        body_lines.append("No assistant output was captured for this run.")
+
+    attachments: list[dict] = []
+    notes: list[str] = []
+    metadata = schedule.metadata_json if isinstance(schedule.metadata_json, dict) else {}
+    if email_settings.include_output_file:
+        attachment, note = build_output_attachment(
+            Path(workspace.directory_path),
+            metadata.get("output_file"),
+        )
+        if attachment:
+            attachments.append(attachment)
+        if note:
+            notes.append(note)
+    if notes:
+        body_lines.append("")
+        body_lines.extend(notes)
+
+    subject_context = default_subject_context(
+        workspace=workspace.name,
+        schedule=schedule.name,
+        status=status_value,
+    )
+    subject = render_subject(email_settings.subject_template, subject_context)
+    body = "\n".join(body_lines).strip()
+    return build_email_payload(
+        to=recipients,
+        subject=subject,
+        text=body,
+        attachments=attachments,
+    )
 
 
 def _to_run_read(run: AgentRun) -> RunRead:
@@ -323,6 +419,7 @@ def append_run_events(
 def update_run_status(
     run_id: UUID,
     payload: RunStatusUpdate,
+    background_tasks: BackgroundTasks,
     _: str = Depends(require_runner_token),
     session: Session = Depends(get_session),
 ):
@@ -330,10 +427,12 @@ def update_run_status(
     if not run:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
 
+    terminal_statuses = {AgentRunStatus.COMPLETED, AgentRunStatus.ERROR, AgentRunStatus.CANCELLED}
+    was_finished = run.finished_at is not None
     now = _utc_now()
     if payload.status == AgentRunStatus.RUNNING and run.started_at is None:
         run.started_at = now
-    if payload.status in {AgentRunStatus.COMPLETED, AgentRunStatus.ERROR, AgentRunStatus.CANCELLED}:
+    if payload.status in terminal_statuses:
         run.finished_at = run.finished_at or now
     if payload.total_cost_usd is not None:
         run.total_cost_usd = payload.total_cost_usd
@@ -344,6 +443,11 @@ def update_run_status(
     run.status = payload.status
     run.updated_at = now
     session.add(run)
+
+    status_value = payload.status.value if hasattr(payload.status, "value") else str(payload.status)
+    email_payload = None
+    if payload.status in terminal_statuses and not was_finished:
+        email_payload = _build_schedule_email_payload(session, run, status_value)
 
     if run.workspace_session_id:
         workspace_session = session.get(WorkspaceSession, run.workspace_session_id)
@@ -368,6 +472,9 @@ def update_run_status(
     )
     session.commit()
     session.refresh(run)
+
+    if email_payload:
+        background_tasks.add_task(send_resend_email, email_payload)
 
     return _to_run_read(run)
 

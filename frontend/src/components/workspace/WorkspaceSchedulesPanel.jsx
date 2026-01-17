@@ -37,6 +37,37 @@ const parseOutputFile = (metadata) => {
   return typeof value === 'string' ? value : '';
 };
 
+const parseEmailConfig = (metadata) => {
+  if (!metadata || typeof metadata !== 'object') {
+    return { enabled: false, recipients: [], subject: '', sendOnError: false };
+  }
+  const email = metadata.email;
+  if (!email || typeof email !== 'object') {
+    return { enabled: false, recipients: [], subject: '', sendOnError: false };
+  }
+  const rawRecipients = email.recipients ?? email.to ?? [];
+  const recipients = Array.isArray(rawRecipients)
+    ? rawRecipients.filter(Boolean)
+    : String(rawRecipients || '')
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter(Boolean);
+  return {
+    enabled: recipients.length > 0,
+    recipients,
+    subject: typeof email.subject === 'string' ? email.subject : '',
+    sendOnError: Boolean(email.send_on_error),
+  };
+};
+
+const formatRecipientPreview = (recipients) => {
+  if (!Array.isArray(recipients) || recipients.length === 0) return '';
+  if (recipients.length <= 2) {
+    return recipients.join(', ');
+  }
+  return `${recipients.slice(0, 2).join(', ')} +${recipients.length - 2}`;
+};
+
 const WorkspaceSchedulesPanel = ({ workspaceId, currentSessionId, variant = 'card' }) => {
   const queryClient = useQueryClient();
   const isEmbedded = variant === 'embedded';
@@ -47,6 +78,10 @@ const WorkspaceSchedulesPanel = ({ workspaceId, currentSessionId, variant = 'car
   const [delivery, setDelivery] = useState('inbox');
   const [deliverySessionId, setDeliverySessionId] = useState(null);
   const [outputFile, setOutputFile] = useState('');
+  const [emailEnabled, setEmailEnabled] = useState(false);
+  const [emailRecipients, setEmailRecipients] = useState('');
+  const [emailSubject, setEmailSubject] = useState('');
+  const [emailSendOnError, setEmailSendOnError] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [editingId, setEditingId] = useState(null);
@@ -93,6 +128,10 @@ const WorkspaceSchedulesPanel = ({ workspaceId, currentSessionId, variant = 'car
     setDelivery('inbox');
     setDeliverySessionId(null);
     setOutputFile('');
+    setEmailEnabled(false);
+    setEmailRecipients('');
+    setEmailSubject('');
+    setEmailSendOnError(false);
     setEditingId(null);
     setError(null);
   };
@@ -173,7 +212,32 @@ const WorkspaceSchedulesPanel = ({ workspaceId, currentSessionId, variant = 'car
       return;
     }
 
-    const metadata = outputFile.trim() ? { output_file: outputFile.trim() } : null;
+    const metadata = {};
+    const outputValue = outputFile.trim();
+    if (outputValue) {
+      metadata.output_file = outputValue;
+    }
+
+    if (emailEnabled) {
+      const recipients = emailRecipients
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter(Boolean);
+      if (!recipients.length) {
+        setError('Email recipients are required.');
+        return;
+      }
+      const emailConfig = { recipients };
+      if (emailSubject.trim()) {
+        emailConfig.subject = emailSubject.trim();
+      }
+      if (emailSendOnError) {
+        emailConfig.send_on_error = true;
+      }
+      metadata.email = emailConfig;
+    }
+
+    const metadataPayload = Object.keys(metadata).length ? metadata : null;
 
     const payload = {
       name: name.trim(),
@@ -182,7 +246,7 @@ const WorkspaceSchedulesPanel = ({ workspaceId, currentSessionId, variant = 'car
       prompt_template: prompt.trim(),
       enabled: true,
       workspace_session_id: targetSessionId,
-      metadata,
+      metadata: metadataPayload,
     };
 
     setError(null);
@@ -202,6 +266,11 @@ const WorkspaceSchedulesPanel = ({ workspaceId, currentSessionId, variant = 'car
     setDelivery(schedule.workspace_session_id ? 'session' : 'inbox');
     setDeliverySessionId(schedule.workspace_session_id || null);
     setOutputFile(parseOutputFile(schedule.metadata));
+    const emailConfig = parseEmailConfig(schedule.metadata);
+    setEmailEnabled(emailConfig.enabled);
+    setEmailRecipients(emailConfig.recipients.join(', '));
+    setEmailSubject(emailConfig.subject || '');
+    setEmailSendOnError(emailConfig.sendOnError);
   };
 
   const handleToggle = (schedule) => {
@@ -341,6 +410,64 @@ const WorkspaceSchedulesPanel = ({ workspaceId, currentSessionId, variant = 'car
           </p>
         </div>
 
+        <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+          <div className="flex items-center justify-between">
+            <label htmlFor="schedule-email-enabled" className="text-sm font-medium text-white/70">
+              Send email report
+            </label>
+            <input
+              id="schedule-email-enabled"
+              type="checkbox"
+              checked={emailEnabled}
+              onChange={(event) => setEmailEnabled(event.target.checked)}
+              className="h-4 w-4 rounded border-white/20 bg-black/30 text-accent focus:ring-0"
+            />
+          </div>
+          <p className="mt-1 text-xs text-white/40">
+            Email the latest results to a recipient list.
+          </p>
+          {emailEnabled ? (
+            <div className="mt-3 space-y-3">
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-white/60">
+                  Recipients
+                </label>
+                <input
+                  type="text"
+                  value={emailRecipients}
+                  onChange={(event) => setEmailRecipients(event.target.value)}
+                  placeholder="ops@company.com, you@company.com"
+                  className="w-full rounded-xl glass-subtle px-3 py-2 text-sm text-white/90 placeholder:text-white/30 focus:bg-white/[0.06] focus:outline-none"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-white/60">
+                  Subject (optional)
+                </label>
+                <input
+                  type="text"
+                  value={emailSubject}
+                  onChange={(event) => setEmailSubject(event.target.value)}
+                  placeholder="Briefing {{schedule}} for {{workspace}}"
+                  className="w-full rounded-xl glass-subtle px-3 py-2 text-sm text-white/90 placeholder:text-white/30 focus:bg-white/[0.06] focus:outline-none"
+                />
+                <p className="text-xs text-white/40">
+                  Templates: {'{{workspace}}'}, {'{{schedule}}'}, {'{{status}}'}, {'{{date}}'}, {'{{timestamp}}'}.
+                </p>
+              </div>
+              <label className="flex items-center gap-2 text-xs text-white/60">
+                <input
+                  type="checkbox"
+                  checked={emailSendOnError}
+                  onChange={(event) => setEmailSendOnError(event.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-white/20 bg-black/30 text-accent focus:ring-0"
+                />
+                Send even if the run fails.
+              </label>
+            </div>
+          ) : null}
+        </div>
+
         {error ? <p className="text-xs text-rose-400">{error}</p> : null}
         {notice ? <p className="text-xs text-emerald-400">{notice}</p> : null}
 
@@ -382,6 +509,10 @@ const WorkspaceSchedulesPanel = ({ workspaceId, currentSessionId, variant = 'car
           <div className="space-y-3">
             {scheduleCards.map((schedule) => {
               const output = parseOutputFile(schedule.metadata);
+              const emailConfig = parseEmailConfig(schedule.metadata);
+              const emailPreview = emailConfig.enabled
+                ? formatRecipientPreview(emailConfig.recipients)
+                : '';
               const deliveryLabel = schedule.workspace_session_id ? 'Current chat' : 'Inbox';
               return (
                 <div
@@ -397,6 +528,11 @@ const WorkspaceSchedulesPanel = ({ workspaceId, currentSessionId, variant = 'car
                       </div>
                       {output ? (
                         <div className="text-xs text-white/40">File: {output}</div>
+                      ) : null}
+                      {emailConfig.enabled ? (
+                        <div className="text-xs text-white/40">
+                          Email: {emailPreview}{emailConfig.sendOnError ? ' (on error)' : ''}
+                        </div>
                       ) : null}
                     </div>
                     <div className="flex flex-wrap gap-2">

@@ -31,3 +31,7 @@
 - Railway cron minimum interval is 5 minutes; use `*/5 * * * *` and expect up to ~5 minutes drift.
 - `railway/functions/dispatch-schedules.ts` can be deployed as a Railway Function; set `BACKEND_URL`, `RUNNER_TOKEN`, and optional `DISPATCH_LIMIT`.
 - Tests: `backend/tests/test_schedules.py` covers schedule creation and dispatch.
+- Email reports (optional):
+  - Set `RESEND_API_KEY` and `RESEND_FROM` in the backend environment.
+  - Schedule metadata supports `email.recipients`, `email.subject`, and `email.send_on_error`.
+  - Subject templates support `{{workspace}}`, `{{schedule}}`, `{{status}}`, `{{date}}`, `{{timestamp}}`.

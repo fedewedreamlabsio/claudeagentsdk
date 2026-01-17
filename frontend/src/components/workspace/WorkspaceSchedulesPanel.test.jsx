@@ -16,6 +16,7 @@ describe('WorkspaceSchedulesPanel', () => {
   let queryClient;
 
   beforeEach(() => {
+    vi.clearAllMocks();
     queryClient = new QueryClient();
   });
 
@@ -64,6 +65,51 @@ describe('WorkspaceSchedulesPanel', () => {
         enabled: true,
         workspace_session_id: 'session-123',
         metadata: { output_file: 'reports/daily.md' },
+      });
+    });
+  });
+
+  it('creates a schedule with email settings', async () => {
+    renderWithClient(
+      <WorkspaceSchedulesPanel workspaceId="workspace-2" currentSessionId="session-456" />,
+    );
+
+    fireEvent.change(await screen.findByPlaceholderText(/morning research/i), {
+      target: { value: 'Email summary' },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/UTC/i), {
+      target: { value: 'UTC' },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/Summarize news/i), {
+      target: { value: 'Send daily summary.' },
+    });
+
+    fireEvent.click(screen.getByLabelText(/send email report/i));
+    fireEvent.change(screen.getByPlaceholderText(/ops@company.com/i), {
+      target: { value: 'ops@example.com' },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/Briefing/i), {
+      target: { value: 'Brief {{schedule}}' },
+    });
+    fireEvent.click(screen.getByLabelText(/send even if the run fails/i));
+
+    fireEvent.click(screen.getByRole('button', { name: /create schedule/i }));
+
+    await waitFor(() => {
+      expect(api.createSchedule).toHaveBeenCalledWith('workspace-2', {
+        name: 'Email summary',
+        cron: '0 9 * * *',
+        timezone: 'UTC',
+        prompt_template: 'Send daily summary.',
+        enabled: true,
+        workspace_session_id: null,
+        metadata: {
+          email: {
+            recipients: ['ops@example.com'],
+            subject: 'Brief {{schedule}}',
+            send_on_error: true,
+          },
+        },
       });
     });
   });
