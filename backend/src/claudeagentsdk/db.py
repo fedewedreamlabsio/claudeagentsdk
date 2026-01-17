@@ -29,6 +29,7 @@ def init_db() -> None:
     _ensure_workspace_api_key_table()
     _ensure_agent_runs_sandbox_id_column()
     _ensure_agent_runs_last_event_seq_column()
+    _ensure_agent_runs_schedule_id_column()
     _ensure_workspace_prompt_columns()
 
 
@@ -73,6 +74,26 @@ def _ensure_agent_runs_last_event_seq_column() -> None:
                 """
             )
         )
+
+
+def _ensure_agent_runs_schedule_id_column() -> None:
+    inspector = inspect(engine)
+
+    try:
+        columns = {column["name"] for column in inspector.get_columns("agent_runs")}
+    except Exception:  # pragma: no cover
+        return
+
+    if "schedule_id" in columns:
+        return
+
+    column_type = "TEXT"
+    if engine.dialect.name in {"postgresql", "postgres"}:
+        column_type = "UUID"
+
+    with engine.begin() as connection:
+        connection.execute(text(f"ALTER TABLE agent_runs ADD COLUMN schedule_id {column_type}"))
+        connection.execute(text("CREATE INDEX IF NOT EXISTS ix_agent_runs_schedule_id ON agent_runs (schedule_id)"))
 
 
 def _ensure_workspace_session_workspace_column() -> None:

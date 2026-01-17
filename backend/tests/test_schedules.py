@@ -1,0 +1,117 @@
+import os
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+
+os.environ.setdefault("DATABASE_URL", "sqlite:///./test_app.db")
+os.environ.setdefault("JWT_SECRET_KEY", "super-secret")
+os.environ.setdefault("FERNET_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+os.environ.setdefault("CLERK_TEST_MODE", "true")
+os.environ.setdefault("RUNNER_TOKEN", "runner-secret")
+
+from app import app  # noqa: E402
+from claudeagentsdk.db import SessionLocal  # noqa: E402
+from claudeagentsdk.models import AgentRun, WorkspaceSchedule  # noqa: E402
+
+
+pytestmark = pytest.mark.anyio
+
+
+@asynccontextmanager
+async def build_client():
+    transport = ASGITransport(app=app)
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(
+            transport=transport,
+            base_url="http://testserver",
+            follow_redirects=True,
+        ) as client:
+            yield client
+
+
+def auth_headers(email="schedule@example.com"):
+    return {"Authorization": f"Bearer test-user:{email}"}
+
+
+async def _create_workspace(client, headers):
+    resp = await client.post(
+        "/api/workspaces",
+        json={"name": "Schedules WS", "description": "Workspace for schedule tests"},
+        headers=headers,
+    )
+    assert resp.status_code == 201, resp.text
+    return resp.json()["id"]
+
+
+async def test_create_and_list_schedules():
+    async with build_client() as client:
+        headers = auth_headers()
+        workspace_id = await _create_workspace(client, headers)
+
+        create_resp = await client.post(
+            f"/api/workspaces/{workspace_id}/schedules",
+            json={
+                "name": "Daily summary",
+                "prompt_template": "Summarize today's updates.",
+                "cron": "0 9 * * *",
+                "timezone": "UTC",
+            },
+            headers=headers,
+        )
+        assert create_resp.status_code == 201, create_resp.text
+        body = create_resp.json()
+        assert body["name"] == "Daily summary"
+        assert body["next_run_at"]
+
+        list_resp = await client.get(
+            f"/api/workspaces/{workspace_id}/schedules",
+            headers=headers,
+        )
+        assert list_resp.status_code == 200, list_resp.text
+        schedules = list_resp.json()
+        assert len(schedules) == 1
+        assert schedules[0]["name"] == "Daily summary"
+
+
+async def test_dispatch_due_schedules(monkeypatch):
+    async with build_client() as client:
+        headers = auth_headers(email="dispatch@example.com")
+        workspace_id = await _create_workspace(client, headers)
+
+        create_resp = await client.post(
+            f"/api/workspaces/{workspace_id}/schedules",
+            json={
+                "name": "Quick run",
+                "prompt_template": "Run scheduled task.",
+                "cron": "*/5 * * * *",
+                "timezone": "UTC",
+            },
+            headers=headers,
+        )
+        assert create_resp.status_code == 201, create_resp.text
+        schedule_id = create_resp.json()["id"]
+
+        with SessionLocal() as db:
+            schedule = db.get(WorkspaceSchedule, schedule_id)
+            schedule.next_run_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+            db.add(schedule)
+            db.commit()
+
+        from claudeagentsdk.routers import schedules as schedules_router
+
+        monkeypatch.setattr(schedules_router, "dispatch_run", lambda _run_id: None)
+
+        dispatch_resp = await client.post(
+            "/api/schedules/dispatch",
+            headers={"X-Runner-Token": "runner-secret"},
+        )
+        assert dispatch_resp.status_code == 200, dispatch_resp.text
+        payload = dispatch_resp.json()
+        assert payload["dispatched"] == 1
+        assert schedule_id in payload["schedule_ids"]
+
+        with SessionLocal() as db:
+            run = db.query(AgentRun).filter(AgentRun.schedule_id == schedule_id).first()
+            assert run is not None

@@ -28,6 +28,10 @@ class User(TimestampMixin, table=True):
     sessions: List["WorkspaceSession"] = Relationship(back_populates="user")
     api_keys: List["UserAPIKey"] = Relationship(back_populates="user", sa_relationship_kwargs={"cascade": "all, delete-orphan"})
     secrets: List["UserSecret"] = Relationship(back_populates="user", sa_relationship_kwargs={"cascade": "all, delete-orphan"})
+    schedules: List["WorkspaceSchedule"] = Relationship(
+        back_populates="user",
+        sa_relationship_kwargs={"cascade": "all, delete-orphan"},
+    )
 
 
 class APIProvider(str, Enum):
@@ -78,6 +82,10 @@ class Workspace(TimestampMixin, table=True):
     files: List["WorkspaceFile"] = Relationship(back_populates="workspace", sa_relationship_kwargs={"cascade": "all, delete-orphan"})
     sessions: List["WorkspaceSession"] = Relationship(back_populates="workspace")
     api_keys: List["WorkspaceAPIKey"] = Relationship(back_populates="workspace", sa_relationship_kwargs={"cascade": "all, delete-orphan"})
+    schedules: List["WorkspaceSchedule"] = Relationship(
+        back_populates="workspace",
+        sa_relationship_kwargs={"cascade": "all, delete-orphan"},
+    )
 
 
 class WorkspaceAPIKey(TimestampMixin, table=True):
@@ -176,6 +184,7 @@ class AgentRun(TimestampMixin, table=True):
     workspace_id: UUID = Field(foreign_key="workspaces.id", index=True)
     user_id: UUID = Field(foreign_key="users.id", index=True)
     workspace_session_id: Optional[UUID] = Field(default=None, foreign_key="workspace_sessions.id", index=True)
+    schedule_id: Optional[UUID] = Field(default=None, foreign_key="workspace_schedules.id", index=True)
 
     status: AgentRunStatus = Field(default=AgentRunStatus.QUEUED, index=True)
     input_message: str = Field(default="")
@@ -207,3 +216,26 @@ class RunEvent(TimestampMixin, table=True):
     payload: Optional[dict] = Field(default=None, sa_column=Column(JSON))
 
     run: Optional[AgentRun] = Relationship(back_populates="events")
+
+
+class WorkspaceSchedule(TimestampMixin, table=True):
+    __tablename__ = "workspace_schedules"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    workspace_id: UUID = Field(foreign_key="workspaces.id", index=True)
+    user_id: UUID = Field(foreign_key="users.id", index=True)
+    name: str = Field(max_length=200)
+    prompt_template: str = Field(default="")
+    cron: str = Field(max_length=100)
+    timezone: str = Field(default="UTC", max_length=64)
+    enabled: bool = Field(default=True, index=True)
+    next_run_at: Optional[datetime] = Field(default=None, index=True)
+    last_run_at: Optional[datetime] = Field(default=None)
+    last_status: Optional[str] = Field(default=None, max_length=50)
+    model_override: Optional[str] = Field(default=None, max_length=100)
+    thinking_budget_override: Optional[int] = Field(default=None)
+    metadata_json: Optional[dict] = Field(default=None, sa_column=Column(JSON))
+    workspace_session_id: Optional[UUID] = Field(default=None, foreign_key="workspace_sessions.id")
+
+    workspace: Optional[Workspace] = Relationship(back_populates="schedules")
+    user: Optional[User] = Relationship(back_populates="schedules")

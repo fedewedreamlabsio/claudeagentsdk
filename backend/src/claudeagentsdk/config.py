@@ -17,7 +17,6 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = Field(default=60 * 24)
     workspace_root: str = Field(default_factory=lambda: str(Path(__file__).resolve().parents[2]))
     claude_cli_path: str = Field(default="/app/node_modules/.bin/claude")
-    workspace_plugins_subdir: str = Field(default=".claude-plugins")
     clerk_secret_key: str | None = Field(default=None, alias="CLERK_SECRET_KEY")
     clerk_api_base_url: str = Field(default="https://api.clerk.com", alias="CLERK_API_BASE_URL")
     clerk_test_mode: bool = Field(default=False, alias="CLERK_TEST_MODE")

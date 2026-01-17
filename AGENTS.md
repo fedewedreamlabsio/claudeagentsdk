@@ -16,3 +16,18 @@
   - This runs:
     - Backend: `poetry run pytest` (from `backend/`)
     - Frontend: `npx vitest run` (from `frontend/`)
+
+## Claude Code plugins
+
+- Plugins and marketplaces are managed by the Claude CLI and stored in each workspace under `.claude/`.
+- Plugin scope is workspace/project (`--scope project`).
+- Auto-updater is disabled by default; use the UI "Update plugins" action or `claude plugin marketplace update`.
+- Backend E2E test `backend/tests/test_plugins_e2e.py` requires network access and a Claude CLI:
+  - Set `CLAUDE_CLI_PATH` or ensure `claude` is on `PATH`.
+
+## Scheduled runs
+
+- Schedule dispatch endpoint: `POST /api/schedules/dispatch` (requires `X-Runner-Token`).
+- Railway cron minimum interval is 5 minutes; use `*/5 * * * *` and expect up to ~5 minutes drift.
+- `railway/functions/dispatch-schedules.ts` can be deployed as a Railway Function; set `BACKEND_URL`, `RUNNER_TOKEN`, and optional `DISPATCH_LIMIT`.
+- Tests: `backend/tests/test_schedules.py` covers schedule creation and dispatch.

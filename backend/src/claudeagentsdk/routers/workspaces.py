@@ -9,17 +9,16 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List
-from urllib.parse import urlparse
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse, PlainTextResponse
-import httpx
 from sqlalchemy import or_
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from ..api_keys import validate_api_key
+from ..cli import run_claude_cli
 from ..config import get_settings
 from ..crypto import encrypt_secret
 from ..db import get_session, init_db
@@ -37,8 +36,12 @@ from ..models import (
     WorkspaceFile,
     WorkspaceSession,
 )
-from ..plugins import discover_plugins, get_workspace_plugins_root, load_plugin_manifest
 from ..schemas import (
+    CLICommandResponse,
+    MarketplaceAddRequest,
+    MarketplaceRemoveRequest,
+    MarketplaceUpdateRequest,
+    PluginActionRequest,
     WorkspaceCreate,
     WorkspaceFileRead,
     WorkspaceMCPConfig,
@@ -46,8 +49,6 @@ from ..schemas import (
     WorkspaceRead,
     WorkspaceAPIKeyRead,
     WorkspaceAPIKeyWrite,
-    MarketplacePluginInstallRequest,
-    MarketplacePluginInstallResponse,
     WorkspaceSettingsRead,
     WorkspaceSettingsUpdate,
 )
@@ -58,25 +59,11 @@ router = APIRouter(prefix="/api/workspaces", tags=["workspaces"])
 logger = logging.getLogger(__name__)
 
 
-MAX_PLUGIN_ARCHIVE_SIZE_BYTES = 50 * 1024 * 1024  # 50MB
 MCP_CONFIG_FILENAME = ".mcp.json"
 MAX_SNAPSHOT_SIZE_BYTES = 50 * 1024 * 1024  # 50MB
-MARKETPLACE_MANIFEST_PATH = Path(".claude-plugin") / "marketplace.json"
-PLUGIN_MANIFEST_FIELDS = {
-    "name",
-    "description",
-    "version",
-    "author",
-    "homepage",
-    "repository",
-    "license",
-    "keywords",
-    "commands",
-    "agents",
-    "hooks",
-    "mcpServers",
-    "lspServers",
-}
+CLI_TIMEOUT_SECONDS = 120
+CLI_MARKETPLACE_TIMEOUT_SECONDS = 300
+PLUGIN_SCOPE = "project"
 
 
 def sanitize_filename(filename: str) -> str:
@@ -103,282 +90,36 @@ def _ensure_within_workspace(workspace: Workspace, path: Path) -> Path:
     return resolved
 
 
-def _normalize_marketplace_url(value: str) -> str:
-    trimmed = value.strip()
-    if not trimmed:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace URL is required")
-    if any(ch.isspace() for ch in trimmed):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace URL cannot contain spaces")
-    if re.fullmatch(r"[\w.-]+/[\w.-]+", trimmed):
-        return trimmed
-    if trimmed.startswith("git@"):
-        return trimmed
-
-    parsed = urlparse(trimmed)
-    if parsed.scheme in {"http", "https", "ssh", "git", "git+ssh", "git+https"}:
-        return trimmed
-
-    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace URL must be a valid http(s) or git URL")
-
-
-def _parse_plugin_spec(plugin: str, version: str | None) -> tuple[str, str | None]:
-    trimmed = plugin.strip()
-    if any(ch.isspace() for ch in trimmed):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin name cannot contain spaces")
-    if "@" in trimmed:
-        name, spec_version = trimmed.split("@", 1)
-    else:
-        name, spec_version = trimmed, None
-    resolved_version = version or spec_version
-    if not name:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin name is required")
-    return name, resolved_version
-
-
-def _build_manifest_from_entry(entry: dict, base_manifest: dict | None) -> dict:
-    entry_manifest = {key: entry[key] for key in PLUGIN_MANIFEST_FIELDS if key in entry}
-    if base_manifest:
-        merged = {**base_manifest, **entry_manifest}
-    else:
-        merged = entry_manifest
-    merged.setdefault("name", entry.get("name"))
-    return merged
-
-
-def _write_plugin_manifest(plugin_root: Path, manifest: dict) -> None:
-    manifest_dir = plugin_root / ".claude-plugin"
-    manifest_dir.mkdir(parents=True, exist_ok=True)
-    manifest_path = manifest_dir / "plugin.json"
-    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-
-
-def _load_json_from_file(path: Path) -> dict:
+def _run_cli(workspace: Workspace, args: list[str], *, timeout: int = CLI_TIMEOUT_SECONDS) -> subprocess.CompletedProcess[str]:
+    Path(workspace.directory_path).mkdir(parents=True, exist_ok=True)
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace JSON is invalid") from exc
-
-
-def _fetch_marketplace_json(url: str) -> dict:
-    try:
-        response = httpx.get(url, timeout=20.0)
-    except httpx.RequestError as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Failed to fetch marketplace") from exc
-    if response.status_code >= 400:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Marketplace fetch failed")
-    if response.content and len(response.content) > MAX_PLUGIN_ARCHIVE_SIZE_BYTES:
-        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Marketplace file too large")
-    try:
-        return response.json()
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace JSON is invalid") from exc
-
-
-def _clone_git_repo(repo_url: str, ref: str | None, tempdirs: list[tempfile.TemporaryDirectory]) -> Path:
-    tmp = tempfile.TemporaryDirectory()
-    tempdirs.append(tmp)
-    dest = Path(tmp.name) / "repo"
-    command = ["git", "clone", "--depth", "1"]
-    if ref:
-        command.extend(["--branch", ref])
-    command.extend([repo_url, str(dest)])
-    try:
-        subprocess.run(command, capture_output=True, text=True, check=True, timeout=120)
+        return run_claude_cli(workspace, args, timeout=timeout)
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="git is not installed") from exc
-    except subprocess.CalledProcessError as exc:
-        detail = (exc.stderr or exc.stdout or "Failed to clone repository").strip()
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail) from exc
-    except subprocess.TimeoutExpired as exc:
-        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail="Repository clone timed out") from exc
-    return dest
-
-
-def _resolve_github_repo(value: str) -> str | None:
-    if re.fullmatch(r"[\w.-]+/[\w.-]+", value):
-        return value
-    parsed = urlparse(value)
-    if parsed.netloc.endswith("github.com"):
-        parts = [part for part in parsed.path.split("/") if part]
-        if len(parts) >= 2:
-            repo = f"{parts[0]}/{parts[1].removesuffix('.git')}"
-            return repo
-    return None
-
-
-def _load_marketplace_catalog(
-    marketplace_url: str,
-    tempdirs: list[tempfile.TemporaryDirectory],
-) -> tuple[dict, Path | None, str | None]:
-    parsed = urlparse(marketplace_url)
-    if parsed.scheme in {"http", "https"} and parsed.path.lower().endswith(".json"):
-        base_url = marketplace_url.split("#", 1)[0]
-        catalog = _fetch_marketplace_json(base_url)
-        plugin_root_setting = (catalog.get("metadata") or {}).get("pluginRoot") if isinstance(catalog, dict) else None
-        return catalog, None, plugin_root_setting
-
-    base_url, _, ref = marketplace_url.partition("#")
-    repo = _resolve_github_repo(base_url)
-    if repo:
-        repo_url = f"https://github.com/{repo}.git"
-    else:
-        repo_url = base_url
-
-    repo_root = _clone_git_repo(repo_url, ref or None, tempdirs)
-    marketplace_path = repo_root / MARKETPLACE_MANIFEST_PATH
-    if not marketplace_path.exists():
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace file not found")
-    catalog = _load_json_from_file(marketplace_path)
-    plugin_root_setting = (catalog.get("metadata") or {}).get("pluginRoot") if isinstance(catalog, dict) else None
-    return catalog, repo_root, plugin_root_setting
-
-
-def _resolve_relative_plugin_source(source: str, marketplace_root: Path, plugin_root_setting: str | None) -> Path:
-    base = marketplace_root
-    if plugin_root_setting:
-        plugin_root_path = Path(plugin_root_setting)
-        if plugin_root_path.is_absolute():
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace pluginRoot must be relative")
-        base = (base / plugin_root_setting).resolve()
-        try:
-            base.relative_to(marketplace_root.resolve())
-        except ValueError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace pluginRoot escapes repository") from exc
-        if not base.exists():
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace pluginRoot not found")
-    resolved = (base / source).resolve()
-    try:
-        resolved.relative_to(base)
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin source escapes marketplace root") from exc
-    return resolved
-
-
-def _resolve_plugin_source(
-    entry: dict,
-    marketplace_root: Path | None,
-    plugin_root_setting: str | None,
-    requested_ref: str | None,
-    tempdirs: list[tempfile.TemporaryDirectory],
-) -> Path:
-    source = entry.get("source")
-    if isinstance(source, str):
-        if marketplace_root is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Marketplace must be a git repository when using relative plugin sources",
-            )
-        return _resolve_relative_plugin_source(source, marketplace_root, plugin_root_setting)
-
-    if not isinstance(source, dict):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin source is invalid")
-
-    source_type = source.get("source")
-    if source_type == "github":
-        repo = source.get("repo")
-        if not repo:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin repo is required")
-        repo_url = f"https://github.com/{repo}.git"
-    elif source_type == "url":
-        repo_url = source.get("url")
-        if not repo_url:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin URL is required")
-    else:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported plugin source type")
-
-    ref = requested_ref or source.get("ref")
-    repo_root = _clone_git_repo(repo_url, ref, tempdirs)
-    plugin_path = source.get("path")
-    if plugin_path:
-        plugin_path_obj = Path(plugin_path)
-        if plugin_path_obj.is_absolute():
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin path must be relative")
-        resolved = (repo_root / plugin_path).resolve()
-        try:
-            resolved.relative_to(repo_root.resolve())
-        except ValueError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin path escapes repository") from exc
-        return resolved
-    return repo_root
-
-
-def _import_skill_archive(extract_root: Path, plugins_root: Path, workspace: Workspace) -> tuple[str, Path]:
-    """Convert a skill-only export archive into a minimal plugin.
-
-    This handles the case where the archive does not contain a
-    ``.claude-plugin/plugin.json`` manifest but instead consists of a
-    single folder with a ``SKILL.md`` (and potentially other assets)
-    inside. We wrap that folder as a plugin:
-
-    plugins_root/
-      <skill-folder>/
-        .claude-plugin/plugin.json
-        skills/<skill-folder>/SKILL.md
-    """
-
-    # Expect exactly one top-level directory in the archive
-    children = [child for child in extract_root.iterdir() if child.is_dir()]
-    if len(children) != 1:
-      raise HTTPException(
-          status_code=status.HTTP_400_BAD_REQUEST,
-          detail="No plugin manifest found in archive",
-      )
-
-    skill_root = children[0]
-
-    # Ensure there is a SKILL.md (or skills.md) somewhere under the
-    # exported folder so we don't accidentally treat arbitrary zips as
-    # plugins.
-    skill_file_rel: Path | None = None
-    for path in skill_root.rglob("*"):
-        if path.is_file() and path.name.lower() in {"skill.md", "skills.md"}:
-            skill_file_rel = path.relative_to(skill_root)
-            break
-
-    if skill_file_rel is None:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No skill definition found in archive",
-        )
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Claude CLI not found. Check CLAUDE_CLI_PATH on the backend host.",
+        ) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail="Claude CLI timed out") from exc
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or "Claude CLI command failed").strip()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail) from exc
 
-    plugin_name = skill_root.name
-    dest = plugins_root / plugin_name
-    dest = _ensure_within_workspace(workspace, dest)
 
-    if dest.exists():
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Plugin already installed")
+def _run_cli_json(workspace: Workspace, args: list[str], *, timeout: int = CLI_TIMEOUT_SECONDS) -> Any:
+    result = _run_cli(workspace, args, timeout=timeout)
+    output = result.stdout.strip()
+    if not output:
+        return {}
+    try:
+        return json.loads(output)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Claude CLI returned invalid JSON") from exc
 
-    dest.mkdir(parents=True, exist_ok=False)
 
-    skill_name = skill_root.name
-    skill_dest = dest / "skills" / skill_name
-    skill_dest.mkdir(parents=True, exist_ok=True)
-
-    # Move everything from the exported skill folder into the
-    # skills/<skill_name>/ directory.
-    for item in skill_root.iterdir():
-        shutil.move(str(item), str(skill_dest / item.name))
-
-    # Create a minimal plugin manifest so the Agent SDK treats this as
-    # a proper plugin.
-    manifest_dir = dest / ".claude-plugin"
-    manifest_dir.mkdir(parents=True, exist_ok=True)
-    manifest_path = manifest_dir / "plugin.json"
-    if not manifest_path.exists():
-        manifest_data = {
-            "name": plugin_name,
-            "version": "0.1.0",
-            "description": f"Imported skill '{skill_name}' from Claude export",
-            "skills": [
-                {
-                    "name": skill_name,
-                    "path": str(Path("skills") / skill_name / skill_file_rel).replace("\\", "/"),
-                }
-            ],
-        }
-        manifest_path.write_text(json.dumps(manifest_data, indent=2), encoding="utf-8")
-
-    return plugin_name, dest
+def _cli_output(result: subprocess.CompletedProcess[str]) -> str:
+    output = (result.stdout or result.stderr or "").strip()
+    return output or "OK"
 
 
 def _load_mcp_entries(config_path: Path) -> Dict[str, Any]:
@@ -995,157 +736,20 @@ def list_plugins(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """List installed plugins for a workspace."""
-
     workspace = session.get(Workspace, workspace_id)
     if not workspace or workspace.owner_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
 
-    plugin_roots = discover_plugins(workspace)
-
-    items = []
-    for root in plugin_roots:
-        manifest = load_plugin_manifest(root) or {}
-        name = manifest.get("name") or root.name
-        items.append(
-            {
-                "plugin_name": name,
-                "manifest": manifest,
-            }
-        )
-
-    return items
+    return _run_cli_json(
+        workspace,
+        ["plugin", "list", "--json"],
+    )
 
 
-ALLOWED_PLUGIN_EXTENSIONS = {".zip", ".skill"}
-
-
-@router.post("/{workspace_id}/plugins/upload", status_code=status.HTTP_201_CREATED)
-async def upload_plugin(
+@router.post("/{workspace_id}/plugins/install", response_model=CLICommandResponse)
+def install_plugin(
     workspace_id: UUID,
-    file: UploadFile = File(...),
-    current_user: User = Depends(get_current_user),
-    session: Session = Depends(get_session),
-):
-    """Upload an Agent SDK plugin or skill for a workspace.
-
-    Accepts .zip or .skill files. The archive must contain either:
-    - A plugin with a ``.claude-plugin/plugin.json`` manifest
-    - A skill folder with a ``SKILL.md`` file (will be auto-wrapped as a plugin)
-    """
-
-    workspace = session.get(Workspace, workspace_id)
-    if not workspace or workspace.owner_id != current_user.id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
-
-    if not file.filename:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Filename is required")
-
-    file_ext = Path(file.filename).suffix.lower()
-    if file_ext not in ALLOWED_PLUGIN_EXTENSIONS:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Only {', '.join(ALLOWED_PLUGIN_EXTENSIONS)} files are supported"
-        )
-
-    plugins_root = get_workspace_plugins_root(workspace)
-    _ensure_within_workspace(workspace, plugins_root)
-
-    # Read the full content once so we can enforce size limits and hand
-    # it to zipfile.ZipFile safely.
-    content = await file.read()
-    if len(content) > MAX_PLUGIN_ARCHIVE_SIZE_BYTES:
-        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Plugin archive too large")
-
-    try:
-        with zipfile.ZipFile(io.BytesIO(content)) as zf:
-            # Basic zip-slip prevention and size accounting
-            total_size = 0
-            for info in zf.infolist():
-                name = info.filename
-                if name.startswith("/") or name.startswith("\\"):
-                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid archive path")
-
-                parts = Path(name).parts
-                if any(part in ("..", "") for part in parts):
-                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid archive path")
-
-                total_size += info.file_size
-                if total_size > MAX_PLUGIN_ARCHIVE_SIZE_BYTES:
-                    raise HTTPException(
-                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                        detail="Plugin archive too large",
-                    )
-
-            with tempfile.TemporaryDirectory() as tmpdir:
-                extract_root = Path(tmpdir)
-                zf.extractall(path=extract_root)
-
-                candidates = []
-
-                # Case 1: manifest at archive root
-                if (extract_root / ".claude-plugin" / "plugin.json").exists():
-                    candidates.append(extract_root)
-
-                # Case 2: manifest in a single top-level folder
-                for child in extract_root.iterdir():
-                    if not child.is_dir():
-                        continue
-                    if (child / ".claude-plugin" / "plugin.json").exists():
-                        candidates.append(child)
-
-                # Deduplicate candidates
-                unique_candidates = []
-                seen = set()
-                for c in candidates:
-                    key = str(c.resolve())
-                    if key not in seen:
-                        seen.add(key)
-                        unique_candidates.append(c)
-
-                if unique_candidates:
-                    if len(unique_candidates) > 1:
-                        raise HTTPException(
-                            status_code=status.HTTP_400_BAD_REQUEST,
-                            detail="Archive contains multiple plugins; upload one at a time",
-                        )
-
-                    plugin_root = unique_candidates[0]
-                    manifest = load_plugin_manifest(plugin_root)
-                    plugin_name = (manifest or {}).get("name") or plugin_root.name
-
-                    dest = plugins_root / plugin_name
-                    dest = _ensure_within_workspace(workspace, dest)
-
-                    if dest.exists():
-                        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Plugin already installed")
-
-                    shutil.move(str(plugin_root), str(dest))
-                else:
-                    # No plugin manifest present; try treating this as a
-                    # skill-only export from Claude and wrap it into a
-                    # minimal plugin.
-                    plugin_name, dest = _import_skill_archive(extract_root, plugins_root, workspace)
-
-    except HTTPException:
-        raise
-    except zipfile.BadZipFile:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid archive (file is not a valid ZIP)")
-    except Exception as exc:  # pragma: no cover - unexpected failure
-        logger.exception("Failed to upload plugin for workspace %s", workspace_id)
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to process plugin archive") from exc
-
-    manifest = load_plugin_manifest(dest) or {}
-    return {
-        "plugin_name": plugin_name,
-        "manifest": manifest,
-    }
-
-
-@router.post("/{workspace_id}/plugins/marketplace", response_model=MarketplacePluginInstallResponse)
-def install_marketplace_plugin(
-    workspace_id: UUID,
-    payload: MarketplacePluginInstallRequest,
+    payload: PluginActionRequest,
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
@@ -1153,73 +757,141 @@ def install_marketplace_plugin(
     if not workspace or workspace.owner_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
 
-    marketplace_url = _normalize_marketplace_url(payload.marketplace_url)
-    plugin_name, requested_ref = _parse_plugin_spec(payload.plugin, payload.version)
-
-    plugins_root = get_workspace_plugins_root(workspace)
-    _ensure_within_workspace(workspace, plugins_root)
-
-    tempdirs: list[tempfile.TemporaryDirectory] = []
-    try:
-        catalog, marketplace_root, plugin_root_setting = _load_marketplace_catalog(marketplace_url, tempdirs)
-        if not isinstance(catalog, dict):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace catalog is invalid")
-        entries = catalog.get("plugins")
-        if not isinstance(entries, list):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Marketplace catalog has no plugins")
-
-        entry = next(
-            (item for item in entries if isinstance(item, dict) and item.get("name") == plugin_name),
-            None,
-        )
-        if not entry:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Plugin not found in marketplace")
-
-        plugin_root = _resolve_plugin_source(entry, marketplace_root, plugin_root_setting, requested_ref, tempdirs)
-        if not plugin_root.exists() or not plugin_root.is_dir():
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin source is missing")
-
-        dest = plugins_root / plugin_name
-        dest = _ensure_within_workspace(workspace, dest)
-        if dest.exists():
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Plugin already installed")
-
-        shutil.copytree(plugin_root, dest)
-
-        strict_mode = entry.get("strict", True)
-        manifest = load_plugin_manifest(dest)
-        if manifest is None and strict_mode:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Plugin manifest not found")
-
-        merged_manifest = _build_manifest_from_entry(entry, manifest)
-        _write_plugin_manifest(dest, merged_manifest)
-
-        output = f"Installed {plugin_name}"
-        return MarketplacePluginInstallResponse(success=True, output=output)
-    finally:
-        for tmp in tempdirs:
-            tmp.cleanup()
+    result = _run_cli(
+        workspace,
+        ["plugin", "install", payload.plugin, "--scope", PLUGIN_SCOPE],
+        timeout=CLI_MARKETPLACE_TIMEOUT_SECONDS,
+    )
+    return CLICommandResponse(success=True, output=_cli_output(result))
 
 
-@router.delete("/{workspace_id}/plugins/{plugin_name}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_plugin(
+@router.post("/{workspace_id}/plugins/uninstall", response_model=CLICommandResponse)
+def uninstall_plugin(
     workspace_id: UUID,
-    plugin_name: str,
+    payload: PluginActionRequest,
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """Delete a plugin and all of its contents from a workspace."""
-
     workspace = session.get(Workspace, workspace_id)
     if not workspace or workspace.owner_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
 
-    plugins_root = get_workspace_plugins_root(workspace)
-    dest = plugins_root / plugin_name
-    dest = _ensure_within_workspace(workspace, dest)
+    result = _run_cli(
+        workspace,
+        ["plugin", "uninstall", payload.plugin, "--scope", PLUGIN_SCOPE],
+    )
+    return CLICommandResponse(success=True, output=_cli_output(result))
 
-    if dest.exists() and dest.is_dir():
-        shutil.rmtree(dest)
+
+@router.post("/{workspace_id}/plugins/enable", response_model=CLICommandResponse)
+def enable_plugin(
+    workspace_id: UUID,
+    payload: PluginActionRequest,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    result = _run_cli(
+        workspace,
+        ["plugin", "enable", payload.plugin, "--scope", PLUGIN_SCOPE],
+    )
+    return CLICommandResponse(success=True, output=_cli_output(result))
+
+
+@router.post("/{workspace_id}/plugins/disable", response_model=CLICommandResponse)
+def disable_plugin(
+    workspace_id: UUID,
+    payload: PluginActionRequest,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    result = _run_cli(
+        workspace,
+        ["plugin", "disable", payload.plugin, "--scope", PLUGIN_SCOPE],
+    )
+    return CLICommandResponse(success=True, output=_cli_output(result))
+
+
+@router.get("/{workspace_id}/plugins/marketplaces")
+def list_marketplaces(
+    workspace_id: UUID,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    return _run_cli_json(
+        workspace,
+        ["plugin", "marketplace", "list", "--json"],
+    )
+
+
+@router.post("/{workspace_id}/plugins/marketplaces/add", response_model=CLICommandResponse)
+def add_marketplace(
+    workspace_id: UUID,
+    payload: MarketplaceAddRequest,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    result = _run_cli(
+        workspace,
+        ["plugin", "marketplace", "add", payload.source],
+        timeout=CLI_MARKETPLACE_TIMEOUT_SECONDS,
+    )
+    return CLICommandResponse(success=True, output=_cli_output(result))
+
+
+@router.post("/{workspace_id}/plugins/marketplaces/remove", response_model=CLICommandResponse)
+def remove_marketplace(
+    workspace_id: UUID,
+    payload: MarketplaceRemoveRequest,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    result = _run_cli(
+        workspace,
+        ["plugin", "marketplace", "remove", payload.name],
+    )
+    return CLICommandResponse(success=True, output=_cli_output(result))
+
+
+@router.post("/{workspace_id}/plugins/marketplaces/update", response_model=CLICommandResponse)
+def update_marketplaces(
+    workspace_id: UUID,
+    payload: MarketplaceUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    workspace = session.get(Workspace, workspace_id)
+    if not workspace or workspace.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    args = ["plugin", "marketplace", "update"]
+    if payload.name:
+        args.append(payload.name)
+    result = _run_cli(
+        workspace,
+        args,
+        timeout=CLI_MARKETPLACE_TIMEOUT_SECONDS,
+    )
+    return CLICommandResponse(success=True, output=_cli_output(result))
 
 
 def _get_mcp_config_path(workspace: Workspace) -> Path:

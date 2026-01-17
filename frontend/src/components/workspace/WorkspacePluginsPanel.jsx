@@ -134,24 +134,89 @@ const applySecretToUrl = (rawUrl, placeholder) => {
   return { url: trimmed, usedInUrl: false };
 };
 
+const extractList = (payload, keys) => {
+  if (!payload) {
+    return [];
+  }
+  if (Array.isArray(payload)) {
+    return payload;
+  }
+  for (const key of keys) {
+    const value = payload?.[key];
+    if (Array.isArray(value)) {
+      return value;
+    }
+  }
+  return [];
+};
+
+const normalizePlugins = (payload) => {
+  const items = extractList(payload, ['plugins', 'items', 'entries']);
+  return items
+    .map((item) => {
+      if (!item || typeof item !== 'object') {
+        return null;
+      }
+      const name =
+        item.name ||
+        item.plugin ||
+        item.id ||
+        item.package ||
+        item.manifest?.name ||
+        'Unnamed plugin';
+      const enabled =
+        typeof item.enabled === 'boolean'
+          ? item.enabled
+          : item.status
+          ? String(item.status).toLowerCase() === 'enabled'
+          : undefined;
+      return {
+        name,
+        description: item.description || item.summary || item.manifest?.description,
+        version: item.version || item.manifest?.version,
+        enabled,
+        marketplace: item.marketplace || item.registry || item.source,
+      };
+    })
+    .filter(Boolean);
+};
+
+const normalizeMarketplaces = (payload) => {
+  const items = extractList(payload, ['marketplaces', 'items', 'entries']);
+  return items
+    .map((item) => {
+      if (!item || typeof item !== 'object') {
+        return null;
+      }
+      const name = item.name || item.id || '';
+      const source = item.source || item.url || item.location || '';
+      return {
+        name,
+        source,
+        displayName: name || source || 'Marketplace',
+        canRemove: Boolean(name),
+      };
+    })
+    .filter(Boolean);
+};
+
 const WorkspacePluginsPanel = ({ workspaceId }) => {
-  const [isDragging, setIsDragging] = useState(false);
   const [mcpServerName, setMcpServerName] = useState('');
   const [mcpServerUrl, setMcpServerUrl] = useState('');
   const [mcpServerSecret, setMcpServerSecret] = useState('');
   const [mcpHeaderName, setMcpHeaderName] = useState('');
   const [mcpHeaderTouched, setMcpHeaderTouched] = useState(false);
   const [mcpError, setMcpError] = useState(null);
-  const [marketplaceUrl, setMarketplaceUrl] = useState('');
-  const [marketplacePlugin, setMarketplacePlugin] = useState('');
-  const [marketplaceVersion, setMarketplaceVersion] = useState('');
+  const [pluginSpec, setPluginSpec] = useState('');
+  const [pluginError, setPluginError] = useState(null);
+  const [pluginNotice, setPluginNotice] = useState(null);
+  const [marketplaceSource, setMarketplaceSource] = useState('');
   const [marketplaceError, setMarketplaceError] = useState(null);
   const [marketplaceNotice, setMarketplaceNotice] = useState(null);
   const [secretName, setSecretName] = useState('');
   const [secretValue, setSecretValue] = useState('');
   const [secretError, setSecretError] = useState(null);
   const [secretNotice, setSecretNotice] = useState(null);
-  const fileInputRef = useRef(null);
   const secretTimerRef = useRef(null);
   const queryClient = useQueryClient();
 
@@ -174,7 +239,7 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
   );
 
   const {
-    data: plugins = [],
+    data: pluginsRaw,
     isLoading,
   } = useQuery({
     queryKey: ['workspace-plugins', workspaceId],
@@ -184,6 +249,23 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
     },
     enabled: Boolean(workspaceId),
   });
+  const plugins = useMemo(() => normalizePlugins(pluginsRaw), [pluginsRaw]);
+
+  const {
+    data: marketplacesRaw,
+    isLoading: isMarketplacesLoading,
+  } = useQuery({
+    queryKey: ['workspace-marketplaces', workspaceId],
+    queryFn: async () => {
+      const { data } = await api.listMarketplaces(workspaceId);
+      return data;
+    },
+    enabled: Boolean(workspaceId),
+  });
+  const marketplaces = useMemo(
+    () => normalizeMarketplaces(marketplacesRaw),
+    [marketplacesRaw],
+  );
 
   const {
     data: mcpConfig,
@@ -209,29 +291,102 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
     enabled: Boolean(workspaceId),
   });
 
-  const uploadMutation = useMutation({
-    mutationFn: (file) => api.uploadPlugin(workspaceId, file),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['workspace-plugins', workspaceId] });
-    },
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: (pluginName) => api.deletePlugin(workspaceId, pluginName),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['workspace-plugins', workspaceId] });
-    },
-  });
-
-  const marketplaceMutation = useMutation({
-    mutationFn: (payload) => api.installMarketplacePlugin(workspaceId, payload),
+  const installPluginMutation = useMutation({
+    mutationFn: (payload) => api.installPlugin(workspaceId, payload),
     onSuccess: (response) => {
       queryClient.invalidateQueries({ queryKey: ['workspace-plugins', workspaceId] });
-      setMarketplaceError(null);
-      setMarketplaceNotice(response?.data?.output || 'Installed');
+      setPluginError(null);
+      setPluginNotice(response?.data?.output || 'Installed');
+      setPluginSpec('');
     },
     onError: (err) => {
       const detail = err?.response?.data?.detail || 'Failed to install plugin.';
+      setPluginNotice(null);
+      setPluginError(detail);
+    },
+  });
+
+  const uninstallPluginMutation = useMutation({
+    mutationFn: (payload) => api.uninstallPlugin(workspaceId, payload),
+    onSuccess: (response) => {
+      queryClient.invalidateQueries({ queryKey: ['workspace-plugins', workspaceId] });
+      setPluginError(null);
+      setPluginNotice(response?.data?.output || 'Uninstalled');
+    },
+    onError: (err) => {
+      const detail = err?.response?.data?.detail || 'Failed to uninstall plugin.';
+      setPluginNotice(null);
+      setPluginError(detail);
+    },
+  });
+
+  const enablePluginMutation = useMutation({
+    mutationFn: (payload) => api.enablePlugin(workspaceId, payload),
+    onSuccess: (response) => {
+      queryClient.invalidateQueries({ queryKey: ['workspace-plugins', workspaceId] });
+      setPluginError(null);
+      setPluginNotice(response?.data?.output || 'Enabled');
+    },
+    onError: (err) => {
+      const detail = err?.response?.data?.detail || 'Failed to enable plugin.';
+      setPluginNotice(null);
+      setPluginError(detail);
+    },
+  });
+
+  const disablePluginMutation = useMutation({
+    mutationFn: (payload) => api.disablePlugin(workspaceId, payload),
+    onSuccess: (response) => {
+      queryClient.invalidateQueries({ queryKey: ['workspace-plugins', workspaceId] });
+      setPluginError(null);
+      setPluginNotice(response?.data?.output || 'Disabled');
+    },
+    onError: (err) => {
+      const detail = err?.response?.data?.detail || 'Failed to disable plugin.';
+      setPluginNotice(null);
+      setPluginError(detail);
+    },
+  });
+
+  const addMarketplaceMutation = useMutation({
+    mutationFn: (payload) => api.addMarketplace(workspaceId, payload),
+    onSuccess: (response) => {
+      queryClient.invalidateQueries({ queryKey: ['workspace-marketplaces', workspaceId] });
+      setMarketplaceError(null);
+      setMarketplaceNotice(response?.data?.output || 'Marketplace added');
+      setMarketplaceSource('');
+    },
+    onError: (err) => {
+      const detail = err?.response?.data?.detail || 'Failed to add marketplace.';
+      setMarketplaceNotice(null);
+      setMarketplaceError(detail);
+    },
+  });
+
+  const removeMarketplaceMutation = useMutation({
+    mutationFn: (payload) => api.removeMarketplace(workspaceId, payload),
+    onSuccess: (response) => {
+      queryClient.invalidateQueries({ queryKey: ['workspace-marketplaces', workspaceId] });
+      setMarketplaceError(null);
+      setMarketplaceNotice(response?.data?.output || 'Marketplace removed');
+    },
+    onError: (err) => {
+      const detail = err?.response?.data?.detail || 'Failed to remove marketplace.';
+      setMarketplaceNotice(null);
+      setMarketplaceError(detail);
+    },
+  });
+
+  const updateMarketplacesMutation = useMutation({
+    mutationFn: (payload) => api.updateMarketplaces(workspaceId, payload),
+    onSuccess: (response) => {
+      queryClient.invalidateQueries({ queryKey: ['workspace-plugins', workspaceId] });
+      queryClient.invalidateQueries({ queryKey: ['workspace-marketplaces', workspaceId] });
+      setMarketplaceError(null);
+      setMarketplaceNotice(response?.data?.output || 'Marketplace updated');
+    },
+    onError: (err) => {
+      const detail = err?.response?.data?.detail || 'Failed to update marketplace.';
       setMarketplaceNotice(null);
       setMarketplaceError(detail);
     },
@@ -282,68 +437,61 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
     },
   });
 
-  const handleFileSelect = (event) => {
-    const files = Array.from(event.target.files || []);
-    files
-      .filter((file) => {
-        const name = file.name.toLowerCase();
-        return name.endsWith('.zip') || name.endsWith('.skill');
-      })
-      .forEach((file) => uploadMutation.mutate(file));
-    event.target.value = '';
-  };
-
-  const handleMarketplaceInstall = (event) => {
+  const handleInstallPlugin = (event) => {
     event.preventDefault();
-    const trimmedUrl = marketplaceUrl.trim();
-    const trimmedPlugin = marketplacePlugin.trim();
-    const trimmedVersion = marketplaceVersion.trim();
-    if (!trimmedUrl) {
-      setMarketplaceError('Marketplace URL is required.');
+    const trimmedSpec = pluginSpec.trim();
+    if (!trimmedSpec) {
+      setPluginError('Plugin spec is required.');
       return;
     }
-    if (!trimmedPlugin) {
-      setMarketplaceError('Plugin name is required.');
+    setPluginError(null);
+    setPluginNotice(null);
+    installPluginMutation.mutate({ plugin: trimmedSpec });
+  };
+
+  const handleMarketplaceAdd = (event) => {
+    event.preventDefault();
+    const trimmedSource = marketplaceSource.trim();
+    if (!trimmedSource) {
+      setMarketplaceError('Marketplace source is required.');
       return;
     }
     setMarketplaceError(null);
     setMarketplaceNotice(null);
-    marketplaceMutation.mutate({
-      marketplace_url: trimmedUrl,
-      plugin: trimmedPlugin,
-      version: trimmedVersion || null,
-    });
+    addMarketplaceMutation.mutate({ source: trimmedSource });
   };
 
-  const handleDragEnter = (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setIsDragging(true);
+  const handleMarketplaceUpdate = () => {
+    setMarketplaceError(null);
+    setMarketplaceNotice(null);
+    updateMarketplacesMutation.mutate({ name: null });
   };
 
-  const handleDragLeave = (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setIsDragging(false);
+  const handleMarketplaceRemove = (name) => {
+    if (!name) {
+      return;
+    }
+    setMarketplaceError(null);
+    setMarketplaceNotice(null);
+    removeMarketplaceMutation.mutate({ name });
   };
 
-  const handleDragOver = (event) => {
-    event.preventDefault();
-    event.stopPropagation();
+  const handleEnablePlugin = (name) => {
+    setPluginError(null);
+    setPluginNotice(null);
+    enablePluginMutation.mutate({ plugin: name });
   };
 
-  const handleDrop = (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setIsDragging(false);
+  const handleDisablePlugin = (name) => {
+    setPluginError(null);
+    setPluginNotice(null);
+    disablePluginMutation.mutate({ plugin: name });
+  };
 
-    const droppedFiles = Array.from(event.dataTransfer.files || []);
-    droppedFiles
-      .filter((file) => {
-        const name = file.name.toLowerCase();
-        return name.endsWith('.zip') || name.endsWith('.skill');
-      })
-      .forEach((file) => uploadMutation.mutate(file));
+  const handleUninstallPlugin = (name) => {
+    setPluginError(null);
+    setPluginNotice(null);
+    uninstallPluginMutation.mutate({ plugin: name });
   };
 
   const handleMcpSubmit = (event) => {
@@ -429,122 +577,124 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
   return (
     <div className="rounded-2xl glass">
       <div className="border-b border-glass-border px-5 py-4">
-        <h2 className="text-sm font-semibold text-white/90">Skills &amp; MCPs</h2>
+        <h2 className="text-sm font-semibold text-white/90">Plugins &amp; MCPs</h2>
         <p className="mt-1 text-sm text-white/60">
-          Upload skills or configure MCP servers for this workspace.
+          Install plugins and configure MCP servers for this workspace.
         </p>
       </div>
       <div className="space-y-4 px-5 py-4">
         <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/60">
-          Export a skill from the Cloud desktop app (.skill or .zip), then upload it here.
-          <span className="block mt-1 text-white/40">Skills are stored per workspace.</span>
+          Plugins are managed by Claude Code and stored inside this workspace under
+          <span className="ml-1 font-mono text-white/70">.claude/</span>.
+          <span className="block mt-1 text-white/40">
+            Install marketplace plugins with <span className="font-mono text-white/70">plugin@marketplace</span>.
+            Updates only run when you click update.
+          </span>
         </div>
 
         <div className="rounded-xl glass-subtle">
           <div className="border-b border-glass-border px-3 py-2.5">
-            <h3 className="text-sm font-semibold text-white/80">Marketplace</h3>
+            <h3 className="text-sm font-semibold text-white/80">Install plugin</h3>
             <p className="mt-1 text-xs text-white/40">
-              Install plugins from any marketplace URL. Reconnect to load new commands.
+              Example: <span className="font-mono text-white/70">compound-engineering-plugin@anthropic</span>
             </p>
           </div>
-          <form className="space-y-3 px-3 py-3 text-sm" onSubmit={handleMarketplaceInstall}>
+          <form className="space-y-3 px-3 py-3 text-sm" onSubmit={handleInstallPlugin}>
             <div className="space-y-1">
-              <label className="text-sm font-medium text-white/60">Marketplace URL</label>
+              <label className="text-sm font-medium text-white/60">Plugin spec</label>
               <input
                 type="text"
-                value={marketplaceUrl}
-                onChange={(event) => setMarketplaceUrl(event.target.value)}
-                placeholder="https://github.com/your-org/your-marketplace.git"
+                value={pluginSpec}
+                onChange={(event) => setPluginSpec(event.target.value)}
+                placeholder="plugin-name@marketplace"
                 className="w-full rounded-lg glass-subtle px-3 py-2 text-sm text-white/90 placeholder:text-white/30 transition-colors focus:bg-white/[0.06] focus:outline-none"
               />
             </div>
-            <div className="grid gap-3 md:grid-cols-2">
-              <div className="space-y-1">
-                <label className="text-sm font-medium text-white/60">Plugin name</label>
-                <input
-                  type="text"
-                  value={marketplacePlugin}
-                  onChange={(event) => setMarketplacePlugin(event.target.value)}
-                  placeholder="compound-engineering-plugin"
-                  className="w-full rounded-lg glass-subtle px-3 py-2 text-sm text-white/90 placeholder:text-white/30 transition-colors focus:bg-white/[0.06] focus:outline-none"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-sm font-medium text-white/60">Version (optional)</label>
-                <input
-                  type="text"
-                  value={marketplaceVersion}
-                  onChange={(event) => setMarketplaceVersion(event.target.value)}
-                  placeholder="1.0.0"
-                  className="w-full rounded-lg glass-subtle px-3 py-2 text-sm text-white/90 placeholder:text-white/30 transition-colors focus:bg-white/[0.06] focus:outline-none"
-                />
-              </div>
+            {pluginError ? <p className="text-xs text-rose-400">{pluginError}</p> : null}
+            {pluginNotice ? <p className="text-xs text-emerald-400">{pluginNotice}</p> : null}
+            <button
+              type="submit"
+              disabled={installPluginMutation.isPending}
+              className="w-full rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white shadow-accent-glow transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {installPluginMutation.isPending ? 'Installing…' : 'Install plugin'}
+            </button>
+          </form>
+        </div>
+
+        <div className="rounded-xl glass-subtle">
+          <div className="border-b border-glass-border px-3 py-2.5 flex items-start justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-white/80">Marketplaces</h3>
+              <p className="mt-1 text-xs text-white/40">Manage marketplace sources and update plugins.</p>
+            </div>
+            <button
+              type="button"
+              onClick={handleMarketplaceUpdate}
+              disabled={updateMarketplacesMutation.isPending}
+              className="rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-medium text-white/70 transition-colors hover:bg-white/20 disabled:opacity-50"
+            >
+              {updateMarketplacesMutation.isPending ? 'Updating…' : 'Update plugins'}
+            </button>
+          </div>
+          <div className="scrollbar-thin max-h-32 overflow-y-auto px-3 py-3 text-sm">
+            {isMarketplacesLoading ? (
+              <div className="text-white/50">Loading marketplaces…</div>
+            ) : marketplaces.length === 0 ? (
+              <div className="text-white/50">No marketplaces added yet.</div>
+            ) : (
+              <ul className="space-y-2">
+                {marketplaces.map((marketplace) => (
+                  <li key={marketplace.displayName} className="rounded-lg bg-black/20 px-2 py-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="truncate text-white/90">{marketplace.displayName}</div>
+                        {marketplace.source ? (
+                          <div className="mt-1 truncate text-xs text-white/40">{marketplace.source}</div>
+                        ) : null}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleMarketplaceRemove(marketplace.name)}
+                        disabled={!marketplace.canRemove || removeMarketplaceMutation.isPending}
+                        className="rounded-md px-2 py-1 text-xs text-white/50 transition-colors hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-50"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <form className="space-y-3 px-3 pb-3 text-sm" onSubmit={handleMarketplaceAdd}>
+            <div className="space-y-1">
+              <label className="text-sm font-medium text-white/60">Marketplace source</label>
+              <input
+                type="text"
+                value={marketplaceSource}
+                onChange={(event) => setMarketplaceSource(event.target.value)}
+                placeholder="https://github.com/org/marketplace.json"
+                className="w-full rounded-lg glass-subtle px-3 py-2 text-sm text-white/90 placeholder:text-white/30 transition-colors focus:bg-white/[0.06] focus:outline-none"
+              />
             </div>
             {marketplaceError ? <p className="text-xs text-rose-400">{marketplaceError}</p> : null}
             {marketplaceNotice ? <p className="text-xs text-emerald-400">{marketplaceNotice}</p> : null}
             <button
               type="submit"
-              disabled={marketplaceMutation.isPending}
+              disabled={addMarketplaceMutation.isPending}
               className="w-full rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white shadow-accent-glow transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {marketplaceMutation.isPending ? 'Installing…' : 'Install plugin'}
+              {addMarketplaceMutation.isPending ? 'Adding…' : 'Add marketplace'}
             </button>
           </form>
-        </div>
-        <div
-          className={`rounded-xl border-2 border-dashed p-4 text-center transition-all ${
-            isDragging
-              ? 'border-accent bg-accent/10'
-            : 'border-white/10 glass-subtle hover:border-white/20'
-          }`}
-          onDragEnter={handleDragEnter}
-          onDragLeave={handleDragLeave}
-          onDragOver={handleDragOver}
-          onDrop={handleDrop}
-        >
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".zip,.skill"
-            className="hidden"
-            onChange={handleFileSelect}
-          />
-          <div className="flex flex-col items-center gap-2">
-            <svg
-              className="h-6 w-6 text-white/40"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={1.5}
-                d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"
-              />
-            </svg>
-            <p className="text-sm text-white/60">
-              Drop skill exports or{' '}
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={uploadMutation.isPending}
-                className="font-medium text-accent hover:text-accent/80 disabled:opacity-50"
-              >
-                browse
-              </button>
-            </p>
-            {uploadMutation.isPending && (
-              <p className="text-sm text-accent">Uploading…</p>
-            )}
-          </div>
         </div>
 
         <div className="rounded-xl glass-subtle">
           <div className="border-b border-glass-border px-3 py-2.5">
-            <h3 className="text-sm font-semibold text-white/80">Installed skills ({plugins.length})</h3>
+            <h3 className="text-sm font-semibold text-white/80">Installed plugins ({plugins.length})</h3>
           </div>
-          <div className="scrollbar-thin max-h-36 overflow-y-auto text-sm">
+          <div className="scrollbar-thin max-h-48 overflow-y-auto text-sm">
             {isLoading ? (
               <div className="px-3 py-3 text-white/50">Loading plugins…</div>
             ) : plugins.length === 0 ? (
@@ -552,27 +702,69 @@ const WorkspacePluginsPanel = ({ workspaceId }) => {
             ) : (
               <ul className="divide-y divide-glass-border">
                 {plugins.map((plugin) => {
-                  const name = plugin.plugin_name || plugin.manifest?.name || 'Unnamed plugin';
-                  const description = plugin.manifest?.description;
-                  const version = plugin.manifest?.version;
-
+                  const statusLabel =
+                    plugin.enabled === true ? 'Enabled' : plugin.enabled === false ? 'Disabled' : 'Status unknown';
                   return (
-                    <li key={name} className="flex items-start justify-between px-3 py-2.5 transition-colors hover:bg-white/5">
+                    <li key={plugin.name} className="flex items-start justify-between px-3 py-2.5 transition-colors hover:bg-white/5">
                       <div className="min-w-0 pr-2">
-                        <div className="truncate text-white/90">{name}</div>
-                        <div className="mt-0.5 truncate text-xs text-white/40">
-                          {version ? <span className="mr-2">v{version}</span> : null}
-                          {description || 'Skill bundle'}
+                        <div className="truncate text-white/90">{plugin.name}</div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-white/40">
+                          {plugin.version ? <span>v{plugin.version}</span> : null}
+                          <span>{statusLabel}</span>
+                          {plugin.marketplace ? <span className="truncate">{plugin.marketplace}</span> : null}
                         </div>
+                        {plugin.description ? (
+                          <div className="mt-1 truncate text-xs text-white/40">{plugin.description}</div>
+                        ) : null}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => deleteMutation.mutate(name)}
-                        disabled={deleteMutation.isPending}
-                        className="ml-2 rounded-lg px-2 py-1 text-xs text-white/50 transition-colors hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-50"
-                      >
-                        Remove
-                      </button>
+                      <div className="ml-2 flex flex-col gap-1.5">
+                        {plugin.enabled === true ? (
+                          <button
+                            type="button"
+                            onClick={() => handleDisablePlugin(plugin.name)}
+                            disabled={disablePluginMutation.isPending}
+                            className="rounded-md px-2 py-1 text-xs text-white/60 transition-colors hover:bg-white/10 disabled:opacity-50"
+                          >
+                            Disable
+                          </button>
+                        ) : plugin.enabled === false ? (
+                          <button
+                            type="button"
+                            onClick={() => handleEnablePlugin(plugin.name)}
+                            disabled={enablePluginMutation.isPending}
+                            className="rounded-md px-2 py-1 text-xs text-white/60 transition-colors hover:bg-white/10 disabled:opacity-50"
+                          >
+                            Enable
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleEnablePlugin(plugin.name)}
+                              disabled={enablePluginMutation.isPending}
+                              className="rounded-md px-2 py-1 text-xs text-white/60 transition-colors hover:bg-white/10 disabled:opacity-50"
+                            >
+                              Enable
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDisablePlugin(plugin.name)}
+                              disabled={disablePluginMutation.isPending}
+                              className="rounded-md px-2 py-1 text-xs text-white/60 transition-colors hover:bg-white/10 disabled:opacity-50"
+                            >
+                              Disable
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleUninstallPlugin(plugin.name)}
+                          disabled={uninstallPluginMutation.isPending}
+                          className="rounded-md px-2 py-1 text-xs text-white/50 transition-colors hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-50"
+                        >
+                          Uninstall
+                        </button>
+                      </div>
                     </li>
                   );
                 })}

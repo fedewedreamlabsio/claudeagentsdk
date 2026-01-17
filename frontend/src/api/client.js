@@ -73,17 +73,22 @@ export const api = {
 
   // Workspace Plugins
   listPlugins: (workspaceId) => client.get(`/api/workspaces/${workspaceId}/plugins`),
-  uploadPlugin: (workspaceId, file) => {
-    const formData = new FormData();
-    formData.append('file', file);
-    return client.post(`/api/workspaces/${workspaceId}/plugins/upload`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
-  },
-  installMarketplacePlugin: (workspaceId, payload) =>
-    client.post(`/api/workspaces/${workspaceId}/plugins/marketplace`, payload),
-  deletePlugin: (workspaceId, pluginName) =>
-    client.delete(`/api/workspaces/${workspaceId}/plugins/${encodeURIComponent(pluginName)}`),
+  installPlugin: (workspaceId, payload) =>
+    client.post(`/api/workspaces/${workspaceId}/plugins/install`, payload),
+  uninstallPlugin: (workspaceId, payload) =>
+    client.post(`/api/workspaces/${workspaceId}/plugins/uninstall`, payload),
+  enablePlugin: (workspaceId, payload) =>
+    client.post(`/api/workspaces/${workspaceId}/plugins/enable`, payload),
+  disablePlugin: (workspaceId, payload) =>
+    client.post(`/api/workspaces/${workspaceId}/plugins/disable`, payload),
+  listMarketplaces: (workspaceId) =>
+    client.get(`/api/workspaces/${workspaceId}/plugins/marketplaces`),
+  addMarketplace: (workspaceId, payload) =>
+    client.post(`/api/workspaces/${workspaceId}/plugins/marketplaces/add`, payload),
+  removeMarketplace: (workspaceId, payload) =>
+    client.post(`/api/workspaces/${workspaceId}/plugins/marketplaces/remove`, payload),
+  updateMarketplaces: (workspaceId, payload) =>
+    client.post(`/api/workspaces/${workspaceId}/plugins/marketplaces/update`, payload),
 
   // MCP Secrets
   listMcpSecrets: () => client.get('/api/mcp-secrets'),

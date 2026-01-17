@@ -82,6 +82,53 @@ class WorkspaceSettingsUpdate(BaseModel):
     thinking_budget: Optional[int] = None
 
 
+class WorkspaceScheduleCreate(BaseModel):
+    name: str
+    prompt_template: str
+    cron: str
+    timezone: Optional[str] = "UTC"
+    enabled: Optional[bool] = True
+    model_override: Optional[str] = None
+    thinking_budget_override: Optional[int] = None
+    metadata: Optional[dict] = None
+
+
+class WorkspaceScheduleUpdate(BaseModel):
+    name: Optional[str] = None
+    prompt_template: Optional[str] = None
+    cron: Optional[str] = None
+    timezone: Optional[str] = None
+    enabled: Optional[bool] = None
+    model_override: Optional[str] = None
+    thinking_budget_override: Optional[int] = None
+    metadata: Optional[dict] = None
+
+
+class WorkspaceScheduleRead(BaseModel):
+    id: UUID
+    workspace_id: UUID
+    user_id: UUID
+    name: str
+    prompt_template: str
+    cron: str
+    timezone: str
+    enabled: bool
+    next_run_at: Optional[datetime] = None
+    last_run_at: Optional[datetime] = None
+    last_status: Optional[str] = None
+    model_override: Optional[str] = None
+    thinking_budget_override: Optional[int] = None
+    workspace_session_id: Optional[UUID] = None
+    metadata: Optional[dict] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ScheduleDispatchResponse(BaseModel):
+    dispatched: int
+    schedule_ids: List[UUID]
+
+
 class WorkspaceFileRead(BaseModel):
     id: UUID
     filename: str
@@ -136,13 +183,23 @@ class WorkspaceAPIKeyWrite(BaseModel):
     api_key: str
 
 
-class MarketplacePluginInstallRequest(BaseModel):
-    marketplace_url: str
+class PluginActionRequest(BaseModel):
     plugin: str
-    version: Optional[str] = None
 
 
-class MarketplacePluginInstallResponse(BaseModel):
+class MarketplaceAddRequest(BaseModel):
+    source: str
+
+
+class MarketplaceRemoveRequest(BaseModel):
+    name: str
+
+
+class MarketplaceUpdateRequest(BaseModel):
+    name: Optional[str] = None
+
+
+class CLICommandResponse(BaseModel):
     success: bool
     output: str
 
@@ -173,6 +230,7 @@ class RunRead(BaseModel):
     workspace_id: UUID
     user_id: UUID
     workspace_session_id: Optional[UUID]
+    schedule_id: Optional[UUID]
     status: AgentRunStatus
     input_message: str
     created_at: datetime

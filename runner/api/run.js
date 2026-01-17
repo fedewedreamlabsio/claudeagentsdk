@@ -396,18 +396,6 @@ function formatCompactMessage(meta) {
   return parts.join(' ');
 }
 
-async function listPluginPaths() {
-  const pluginsDir = path.join(WORKSPACE_DIR, '.claude-plugins');
-  try {
-    const items = await fs.readdir(pluginsDir, { withFileTypes: true });
-    return items
-      .filter((item) => item.isDirectory())
-      .map((item) => ({ type: 'local', path: path.join(pluginsDir, item.name) }));
-  } catch {
-    return undefined;
-  }
-}
-
 async function main() {
   if (!TRIMMED_PROMPT) {
     throw new Error('Missing prompt');
@@ -437,8 +425,7 @@ async function main() {
     }
   }
 
-  const homeDir = path.join(WORKSPACE_DIR, '.runner-home');
-  await fs.mkdir(homeDir, { recursive: true });
+  const homeDir = WORKSPACE_DIR;
 
   let mcpServers;
   try {
@@ -459,8 +446,6 @@ async function main() {
     }
   }
 
-  const plugins = await listPluginPaths();
-
   await setStatus('running');
   await postEvents([{ type: 'log', payload: { content: 'Sandbox hydrated. Starting agent...\n' } }]);
 
@@ -478,11 +463,11 @@ async function main() {
       permissionMode: 'bypassPermissions',
       includePartialMessages: false,
       mcpServers,
-      plugins,
       env: {
         ...process.env,
         ...envVars,
         HOME: homeDir,
+        DISABLE_AUTOUPDATER: 'true',
       },
       systemPrompt: systemPromptConfig,
       settingSources: ['project'],  // Load CLAUDE.md and skills from workspace

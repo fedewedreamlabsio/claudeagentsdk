@@ -4,12 +4,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../api/client.js', () => ({
   api: {
-    listPlugins: vi.fn().mockResolvedValue({ data: [
-      { plugin_name: 'demo-plugin', manifest: { name: 'demo-plugin', version: '0.1.0', description: 'Demo plugin' } },
-    ] }),
-    uploadPlugin: vi.fn().mockResolvedValue({ data: {} }),
-    installMarketplacePlugin: vi.fn().mockResolvedValue({ data: { success: true, output: 'Installed' } }),
-    deletePlugin: vi.fn().mockResolvedValue({}),
+    listPlugins: vi.fn().mockResolvedValue({
+      data: {
+        plugins: [{ name: 'demo-plugin', version: '0.1.0', description: 'Demo plugin', enabled: true }],
+      },
+    }),
+    listMarketplaces: vi.fn().mockResolvedValue({
+      data: { marketplaces: [{ name: 'demo-marketplace', source: 'https://example.com/marketplace.json' }] },
+    }),
+    installPlugin: vi.fn().mockResolvedValue({ data: { success: true, output: 'Installed' } }),
+    uninstallPlugin: vi.fn().mockResolvedValue({ data: { success: true, output: 'Uninstalled' } }),
+    enablePlugin: vi.fn().mockResolvedValue({ data: { success: true, output: 'Enabled' } }),
+    disablePlugin: vi.fn().mockResolvedValue({ data: { success: true, output: 'Disabled' } }),
+    addMarketplace: vi.fn().mockResolvedValue({ data: { success: true, output: 'Added' } }),
+    removeMarketplace: vi.fn().mockResolvedValue({ data: { success: true, output: 'Removed' } }),
+    updateMarketplaces: vi.fn().mockResolvedValue({ data: { success: true, output: 'Updated' } }),
     getMcpConfig: vi.fn().mockResolvedValue({ data: { entries: { 'n8n-mcp': { url: 'https://api.example' } }, exists: true } }),
     upsertMcpConfig: vi.fn().mockResolvedValue({ data: {} }),
     listMcpSecrets: vi.fn().mockResolvedValue({ data: [
@@ -46,6 +55,8 @@ describe('WorkspacePluginsPanel', () => {
 
     expect(await screen.findByText('demo-plugin')).toBeInTheDocument();
     expect(screen.getByText(/Demo plugin/i)).toBeInTheDocument();
+    expect(screen.getByText(/Enabled/i)).toBeInTheDocument();
+    expect(screen.getByText('demo-marketplace')).toBeInTheDocument();
     expect(await screen.findByText('MCP Servers')).toBeInTheDocument();
     expect(screen.getByText('https://api.example')).toBeInTheDocument();
   });

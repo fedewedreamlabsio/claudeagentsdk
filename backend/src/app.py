@@ -39,6 +39,7 @@ from sqlalchemy.orm import Session
 
 from claudeagentsdk.api_keys import build_provider_env
 from claudeagentsdk.clerk import verify_clerk_token
+from claudeagentsdk.cli import get_workspace_cli_home
 from claudeagentsdk.config import get_settings, runtime_warnings
 from claudeagentsdk.crypto import decrypt_secret
 from claudeagentsdk.db import get_session, init_db
@@ -52,10 +53,10 @@ from claudeagentsdk.models import (
     WorkspaceAPIKey,
     WorkspaceSession,
 )
-from claudeagentsdk.plugins import discover_plugins
 from claudeagentsdk.routers import auth as auth_router
 from claudeagentsdk.routers import files as files_router
 from claudeagentsdk.routers import runs as runs_router
+from claudeagentsdk.routers import schedules as schedules_router
 from claudeagentsdk.routers import secrets as secrets_router
 from claudeagentsdk.routers import sessions as sessions_router
 from claudeagentsdk.routers import workspaces as workspaces_router
@@ -359,6 +360,7 @@ app.include_router(sessions_router.router)
 app.include_router(files_router.router)
 app.include_router(runs_router.router)
 app.include_router(secrets_router.router)
+app.include_router(schedules_router.router)
 
 
 @app.get("/")
@@ -411,6 +413,10 @@ async def websocket_endpoint(
         )
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
+
+    cli_home = get_workspace_cli_home(workspace)
+    environment["HOME"] = str(cli_home)
+    environment.setdefault("DISABLE_AUTOUPDATER", "true")
 
     requested_session_id = websocket.query_params.get("session_id")
     requested_uuid: Optional[UUID] = None
@@ -467,13 +473,6 @@ async def websocket_endpoint(
     existing_messages = session.query(Message).filter(Message.session_id == workspace_session.id).count()
     is_resuming_session = existing_messages > 0
     resume_session_id = None  # Using --continue instead of --resume <id>
-
-    # Discover any locally installed plugins for this workspace
-    plugin_roots = discover_plugins(workspace)
-    plugins_config = [
-        {"type": "local", "path": str(root)}
-        for root in plugin_roots
-    ]
 
     # Check for MCP server configuration in workspace
     mcp_servers_config = None
@@ -551,7 +550,7 @@ async def websocket_endpoint(
         system_prompt=_build_system_prompt(workspace),
         continue_conversation=is_resuming_session,
         resume=resume_session_id,
-        plugins=plugins_config or None,
+        setting_sources=["project"],
         include_partial_messages=True,  # Enable token-by-token streaming
         mcp_servers=mcp_servers_config,  # Load MCP servers from workspace .mcp.json
         allowed_tools=allowed_tools_list,  # Explicitly allow built-in + MCP tools

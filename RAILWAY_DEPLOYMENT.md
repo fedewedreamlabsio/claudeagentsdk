@@ -162,3 +162,28 @@ For Railway deployment:
 3. **Then add features** - Gradually add auth/db if needed
 
 The simple version is what was in "last stable" and it worked perfectly on Railway!
+
+## ⏱️ Scheduled Runs (Cron Dispatcher)
+
+Railway cron jobs run at a minimum interval of 5 minutes. Use a cron-dispatcher function to call the schedule endpoint.
+
+1. Create the function (requires `RAILWAY_TOKEN` or `RAILWAY_API_TOKEN`):
+```bash
+RAILWAY_TOKEN=YOUR_TOKEN npx -y @railway/cli@latest functions new \
+  --path railway/functions/dispatch-schedules.ts \
+  --name schedule-dispatch \
+  --cron "*/5 * * * *" \
+  --serverless true \
+  --http false
+```
+
+2. Set function variables (use the service name or ID from the create output):
+```bash
+RAILWAY_TOKEN=YOUR_TOKEN npx -y @railway/cli@latest variable set \
+  -s schedule-dispatch \
+  BACKEND_URL=https://your-backend-url.railway.app \
+  RUNNER_TOKEN=your_runner_token \
+  DISPATCH_LIMIT=200
+```
+
+The function source lives at `railway/functions/dispatch-schedules.ts`.

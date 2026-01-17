@@ -1,11 +1,10 @@
 import asyncio
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import AsyncGenerator
 from uuid import UUID
 
-import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select, update
@@ -30,6 +29,8 @@ from ..models import (
     WorkspaceSession,
 )
 from ..schemas import RunAssistantMessageWrite, RunCreate, RunEventAppend, RunRead, RunStatusUpdate
+from ..run_dispatch import dispatch_run
+from ..run_factory import create_run_record
 from ..secrets import build_secret_env_key, load_user_secrets
 
 
@@ -48,6 +49,7 @@ def _to_run_read(run: AgentRun) -> RunRead:
         workspace_id=run.workspace_id,
         user_id=run.user_id,
         workspace_session_id=run.workspace_session_id,
+        schedule_id=getattr(run, "schedule_id", None),
         status=run.status,
         input_message=run.input_message,
         created_at=run.created_at,
@@ -83,32 +85,6 @@ def _allocate_event_seqs(session: Session, run_id: UUID, count: int) -> tuple[in
     return start_seq, end_seq
 
 
-def _dispatch_run(run_id: UUID) -> None:
-    settings = get_settings()
-    if not settings.runner_dispatch_url or not settings.runner_invoke_token:
-        logger.warning("Runner dispatch URL or token not configured, run %s will not be dispatched", run_id)
-        return
-
-    try:
-        response = httpx.post(
-            settings.runner_dispatch_url,
-            json={"runId": str(run_id)},
-            headers={"X-Runner-Invoke-Token": settings.runner_invoke_token},
-            timeout=10.0,
-        )
-        if response.status_code >= 400:
-            logger.error(
-                "Runner dispatch failed for run %s: status=%d body=%s",
-                run_id,
-                response.status_code,
-                response.text[:500] if response.text else "(empty)",
-            )
-    except httpx.TimeoutException:
-        logger.error("Runner dispatch timeout for run %s after 10s", run_id)
-    except Exception as exc:
-        logger.error("Runner dispatch error for run %s: %s", run_id, exc)
-
-
 @router.post("/", response_model=RunRead, status_code=status.HTTP_201_CREATED)
 def create_run(
     payload: RunCreate,
@@ -124,79 +100,17 @@ def create_run(
     if not workspace or workspace.owner_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
 
-    workspace_session: WorkspaceSession | None = None
-    if payload.workspace_session_id:
-        candidate = session.get(WorkspaceSession, payload.workspace_session_id)
-        if not candidate or candidate.user_id != current_user.id:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
-        if candidate.workspace_id and candidate.workspace_id != workspace.id:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Session workspace mismatch")
-        if candidate.workspace_id is None:
-            candidate.workspace_id = workspace.id
-        workspace_session = candidate
-    else:
-        workspace_session = WorkspaceSession(
-            user_id=current_user.id,
-            workspace_id=workspace.id,
-            title=f"Session in {workspace.name}",
-        )
-        session.add(workspace_session)
-        session.flush()
-
-    now = _utc_now()
-
-    sandbox_id: str | None = None
-    if workspace_session and workspace_session.id:
-        cutoff = _utc_now() - timedelta(hours=3, minutes=5)
-        previous = (
-            session.query(AgentRun)
-            .filter(
-                AgentRun.workspace_session_id == workspace_session.id,
-                AgentRun.sandbox_id.isnot(None),
-                AgentRun.created_at >= cutoff,
-            )
-            .order_by(AgentRun.created_at.desc())
-            .first()
-        )
-        if previous and previous.sandbox_id:
-            sandbox_id = previous.sandbox_id
-
-    session.add(
-        Message(
-            session_id=workspace_session.id,
-            role=MessageRole.USER,
-            content=message,
-        )
-    )
-
-    workspace_session.updated_at = now
-    session.add(workspace_session)
-
-    run = AgentRun(
-        workspace_id=workspace.id,
+    run, _ = create_run_record(
+        session,
+        workspace=workspace,
         user_id=current_user.id,
-        workspace_session_id=workspace_session.id,
-        status=AgentRunStatus.QUEUED,
-        input_message=message,
-        sandbox_id=sandbox_id,
-        last_event_seq=1,
-    )
-    session.add(run)
-    session.flush()
-
-    session.add(
-        RunEvent(
-            run_id=run.id,
-            seq=1,
-            type="status",
-            payload={"status": run.status},
-        )
+        message=message,
+        workspace_session_id=payload.workspace_session_id,
+        schedule_id=None,
+        session_title=f"Session in {workspace.name}",
     )
 
-    session.commit()
-    session.refresh(run)
-
-    background_tasks.add_task(_dispatch_run, run.id)
+    background_tasks.add_task(dispatch_run, run.id)
     return _to_run_read(run)
 
 
