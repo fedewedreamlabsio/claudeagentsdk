@@ -115,3 +115,44 @@ async def test_dispatch_due_schedules(monkeypatch):
         with SessionLocal() as db:
             run = db.query(AgentRun).filter(AgentRun.schedule_id == schedule_id).first()
             assert run is not None
+
+
+async def test_schedule_delivery_settings():
+    async with build_client() as client:
+        headers = auth_headers(email="delivery@example.com")
+        workspace_id = await _create_workspace(client, headers)
+
+        session_resp = await client.post(
+            "/api/sessions",
+            json={"workspace_id": workspace_id, "title": "Live Chat"},
+            headers=headers,
+        )
+        assert session_resp.status_code == 201, session_resp.text
+        session_id = session_resp.json()["id"]
+
+        create_resp = await client.post(
+            f"/api/workspaces/{workspace_id}/schedules",
+            json={
+                "name": "Inbox + file",
+                "prompt_template": "Draft content ideas.",
+                "cron": "*/5 * * * *",
+                "timezone": "UTC",
+                "workspace_session_id": session_id,
+                "metadata": {"output_file": "reports/daily.md"},
+            },
+            headers=headers,
+        )
+        assert create_resp.status_code == 201, create_resp.text
+        payload = create_resp.json()
+        assert payload["workspace_session_id"] == session_id
+        assert payload["metadata"]["output_file"] == "reports/daily.md"
+
+        update_resp = await client.patch(
+            f"/api/schedules/{payload['id']}",
+            json={"workspace_session_id": None, "metadata": None},
+            headers=headers,
+        )
+        assert update_resp.status_code == 200, update_resp.text
+        updated = update_resp.json()
+        assert updated["workspace_session_id"] is None
+        assert updated["metadata"] is None

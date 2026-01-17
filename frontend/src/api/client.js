@@ -105,12 +105,26 @@ export const api = {
   deleteUserApiKey: () => client.delete('/api/auth/api-key'),
 
   // Sessions (kept for backward compatibility)
-  listSessions: (workspaceId) => client.get('/api/sessions', {
-    params: workspaceId ? { workspace_id: workspaceId } : undefined,
-  }),
+  listSessions: (workspaceId, params) => {
+    const baseParams = workspaceId ? { workspace_id: workspaceId } : {};
+    return client.get('/api/sessions', {
+      params: { ...baseParams, ...(params || {}) },
+    });
+  },
   createSession: (payload) => client.post('/api/sessions', payload),
   getSessionDetail: (sessionId, params) =>
     client.get(`/api/sessions/${sessionId}`, { params }),
+
+  // Schedules
+  listSchedules: (workspaceId) => client.get(`/api/workspaces/${workspaceId}/schedules`),
+  createSchedule: (workspaceId, payload) =>
+    client.post(`/api/workspaces/${workspaceId}/schedules`, payload),
+  updateSchedule: (scheduleId, payload) =>
+    client.patch(`/api/schedules/${scheduleId}`, payload),
+  deleteSchedule: (scheduleId) =>
+    client.delete(`/api/schedules/${scheduleId}`),
+  runScheduleNow: (scheduleId) =>
+    client.post(`/api/schedules/${scheduleId}/run`),
 
   // Runs (snapshot + runner execution)
   createRun: (payload) => client.post('/api/runs/', payload),

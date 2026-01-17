@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useClerk, useUser } from '@clerk/clerk-react';
@@ -16,10 +16,18 @@ import WorkspaceSelector from '../components/workspace/WorkspaceSelector.jsx';
 import WorkspacePluginsPanel from '../components/workspace/WorkspacePluginsPanel.jsx';
 import WorkspacePersonalizationPanel from '../components/workspace/WorkspacePersonalizationPanel.jsx';
 import WorkspaceApiKeyPanel from '../components/settings/UserApiKeyPanel.jsx';
+import WorkspaceSchedulesPanel from '../components/workspace/WorkspaceSchedulesPanel.jsx';
+import WorkspaceScheduleResultsPanel from '../components/workspace/WorkspaceScheduleResultsPanel.jsx';
+
+const isScheduleSession = (session) => {
+  const title = session?.title || '';
+  return title.startsWith('Schedule:');
+};
 
 const pickLatestSessionId = (sessions) => {
   if (!Array.isArray(sessions) || sessions.length === 0) return null;
-  return sessions[0]?.id || null;
+  const liveSession = sessions.find((session) => !isScheduleSession(session));
+  return (liveSession || sessions[0])?.id || null;
 };
 
 const parseWorkspaceIds = (value) => {
@@ -285,7 +293,7 @@ const WorkspacePageNew = () => {
   } = useQuery({
     queryKey: ['sessions', singleWorkspaceId],
     queryFn: async () => {
-      const { data } = await api.listSessions(singleWorkspaceId);
+      const { data } = await api.listSessions(singleWorkspaceId, { limit: 50 });
       return data;
     },
     enabled: Boolean(singleWorkspaceId),
@@ -293,6 +301,23 @@ const WorkspacePageNew = () => {
 
   const resumeSessionId = sessionsError ? null : pickLatestSessionId(sessions);
   const canConnectSession = Boolean(singleWorkspaceId) && (!loadingSessions || sessionsError);
+  const [sessionOverrideId, setSessionOverrideId] = useState(null);
+
+  useEffect(() => {
+    setSessionOverrideId(null);
+  }, [singleWorkspaceId]);
+
+  const scheduleSessions = useMemo(
+    () => (Array.isArray(sessions) ? sessions.filter(isScheduleSession) : []),
+    [sessions],
+  );
+
+  const activeSessionId = sessionOverrideId || resumeSessionId;
+  const activeSession = useMemo(
+    () => (Array.isArray(sessions) ? sessions.find((session) => session.id === activeSessionId) : null),
+    [sessions, activeSessionId],
+  );
+  const isViewingSchedule = Boolean(activeSession && isScheduleSession(activeSession));
 
   const {
     messages,
@@ -310,7 +335,7 @@ const WorkspacePageNew = () => {
     slashCommands = [],
   } = useWorkspaceSession({
     workspaceId: canConnectSession ? singleWorkspaceId : null,
-    sessionId: resumeSessionId,
+    sessionId: activeSessionId,
     requireUserApiKey: true,
     userHasKey: Boolean(workspaceApiKey),
     userKeyStatusReady: !loadingWorkspaceApiKey,
@@ -514,6 +539,22 @@ const WorkspacePageNew = () => {
 
               {/* Chat area - constrained width for readability */}
               <div className="flex-1 min-h-0 mx-auto w-full max-w-4xl">
+                {isViewingSchedule && activeSession ? (
+                  <div className="mb-4 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        Viewing scheduled output: <span className="font-semibold">{activeSession.title}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSessionOverrideId(null)}
+                        className="rounded-lg border border-amber-200/40 px-3 py-1 text-xs text-amber-50 transition hover:bg-amber-500/20"
+                      >
+                        Back to live chat
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
                 <ChatPanel
                   messages={messages}
                   isProcessing={isProcessing}
@@ -537,7 +578,8 @@ const WorkspacePageNew = () => {
                     connectionStatus === 'loading' ||
                     connectionStatus === 'requires-api-key' ||
                     connectionStatus === 'disconnected' ||
-                    connectionStatus === 'error'
+                    connectionStatus === 'error' ||
+                    isViewingSchedule
                   }
                   slashCommands={slashCommands}
                 />
@@ -581,6 +623,16 @@ const WorkspacePageNew = () => {
                 label="sidebar"
               />
               <div className={clsx('flex flex-col gap-5', rightSidebarCollapsed ? 'opacity-0 w-0' : 'min-w-[340px]')}>
+                <WorkspaceScheduleResultsPanel
+                  sessions={sessions || []}
+                  activeSessionId={activeSessionId}
+                  onSelectSession={setSessionOverrideId}
+                  onReturnToLive={() => setSessionOverrideId(null)}
+                />
+                <WorkspaceSchedulesPanel
+                  workspaceId={singleWorkspaceId}
+                  currentSessionId={resumeSessionId}
+                />
                 <ToolTimeline events={toolEvents} />
                 <div className="rounded-2xl border border-glass-border/70 bg-white/[0.03] shadow-[0_12px_28px_rgba(0,0,0,0.22)]">
                   <button

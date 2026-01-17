@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import List
 from uuid import UUID
 
@@ -13,7 +14,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from ..db import get_session
 from ..dependencies import get_current_user
 from ..internal_auth import require_runner_token
-from ..models import Workspace, WorkspaceSchedule
+from ..models import Workspace, WorkspaceSchedule, WorkspaceSession
 from ..run_dispatch import dispatch_run
 from ..run_factory import create_run_record
 from ..schemas import (
@@ -52,6 +53,51 @@ def _compute_next_run(cron_expr: str, tz_name: str, base_time: datetime | None =
     if next_local.tzinfo is None:
         next_local = next_local.replace(tzinfo=tz)
     return next_local.astimezone(timezone.utc)
+
+
+def _normalize_output_file(value: object | None) -> str | None:
+    if not value:
+        return None
+    raw = str(value).strip()
+    if not raw:
+        return None
+    if raw.startswith(("/", "~")):
+        return None
+    if ".." in Path(raw).parts:
+        return None
+    return raw
+
+
+def _compose_schedule_message(schedule: WorkspaceSchedule) -> str:
+    message = schedule.prompt_template
+    metadata = schedule.metadata_json if isinstance(schedule.metadata_json, dict) else {}
+    output_file = _normalize_output_file(metadata.get("output_file"))
+    if output_file:
+        message = (
+            f"{message}\n\n"
+            f"Write the final output to `{output_file}` in the workspace. "
+            "Use Markdown with clear sections."
+        )
+    return message
+
+
+def _resolve_workspace_session(
+    session: Session,
+    workspace_id: UUID,
+    user_id: UUID,
+    workspace_session_id: UUID | None,
+) -> WorkspaceSession | None:
+    if not workspace_session_id:
+        return None
+    workspace_session = session.get(WorkspaceSession, workspace_session_id)
+    if not workspace_session or workspace_session.user_id != user_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+    if workspace_session.workspace_id and workspace_session.workspace_id != workspace_id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Session workspace mismatch")
+    if workspace_session.workspace_id is None:
+        workspace_session.workspace_id = workspace_id
+        session.add(workspace_session)
+    return workspace_session
 
 
 def _to_schedule_read(schedule: WorkspaceSchedule) -> WorkspaceScheduleRead:
@@ -124,6 +170,9 @@ def create_schedule(
     if not enabled:
         next_run = None
 
+    if payload.workspace_session_id:
+        _resolve_workspace_session(session, workspace_id, current_user.id, payload.workspace_session_id)
+
     schedule = WorkspaceSchedule(
         workspace_id=workspace_id,
         user_id=current_user.id,
@@ -135,6 +184,7 @@ def create_schedule(
         next_run_at=next_run,
         model_override=payload.model_override,
         thinking_budget_override=payload.thinking_budget_override,
+        workspace_session_id=payload.workspace_session_id,
         metadata_json=payload.metadata,
     )
     session.add(schedule)
@@ -180,6 +230,15 @@ def update_schedule(
         schedule.thinking_budget_override = payload.thinking_budget_override
     if "metadata" in fields:
         schedule.metadata_json = payload.metadata
+    if "workspace_session_id" in fields:
+        if payload.workspace_session_id:
+            _resolve_workspace_session(
+                session,
+                schedule.workspace_id,
+                schedule.user_id,
+                payload.workspace_session_id,
+            )
+        schedule.workspace_session_id = payload.workspace_session_id
 
     if schedule.enabled:
         schedule.next_run_at = _compute_next_run(schedule.cron, schedule.timezone)
@@ -225,7 +284,7 @@ def run_schedule_now(
         session,
         workspace=workspace,
         user_id=current_user.id,
-        message=schedule.prompt_template,
+        message=_compose_schedule_message(schedule),
         workspace_session_id=schedule.workspace_session_id,
         schedule_id=schedule.id,
         session_title=f"Schedule: {schedule.name}",
@@ -276,7 +335,7 @@ def dispatch_due_schedules(
                 session,
                 workspace=workspace,
                 user_id=schedule.user_id,
-                message=schedule.prompt_template,
+                message=_compose_schedule_message(schedule),
                 workspace_session_id=schedule.workspace_session_id,
                 schedule_id=schedule.id,
                 session_title=f"Schedule: {schedule.name}",

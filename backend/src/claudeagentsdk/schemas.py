@@ -90,6 +90,7 @@ class WorkspaceScheduleCreate(BaseModel):
     enabled: Optional[bool] = True
     model_override: Optional[str] = None
     thinking_budget_override: Optional[int] = None
+    workspace_session_id: Optional[UUID] = None
     metadata: Optional[dict] = None
 
 
@@ -101,6 +102,7 @@ class WorkspaceScheduleUpdate(BaseModel):
     enabled: Optional[bool] = None
     model_override: Optional[str] = None
     thinking_budget_override: Optional[int] = None
+    workspace_session_id: Optional[UUID] = None
     metadata: Optional[dict] = None
 
 
