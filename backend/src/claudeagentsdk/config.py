@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     runner_dispatch_url: str | None = Field(default=None, alias="RUNNER_DISPATCH_URL")
     resend_api_key: str | None = Field(default=None, alias="RESEND_API_KEY")
     resend_from: str | None = Field(default=None, alias="RESEND_FROM")
+    snapshot_max_mb: int = Field(default=50, alias="SNAPSHOT_MAX_MB")
+    snapshot_exclude_dirs_raw: str | None = Field(default=None, alias="SNAPSHOT_EXCLUDE_DIRS")
     extra_cors_origins_raw: str | None = Field(default=None, alias="EXTRA_CORS_ORIGINS")
     permitted_static_extensions: List[str] = Field(
         default=[
@@ -75,6 +77,13 @@ class Settings(BaseSettings):
             raise ValueError("FERNET_KEY must decode to exactly 32 bytes")
         return value
 
+    @field_validator("snapshot_max_mb")
+    @classmethod
+    def _ensure_snapshot_max_mb(cls, value: int) -> int:
+        if value <= 0:
+            raise ValueError("SNAPSHOT_MAX_MB must be positive")
+        return value
+
     @property
     def extra_cors_origins(self) -> List[str]:
         raw = self.extra_cors_origins_raw
@@ -88,6 +97,18 @@ class Settings(BaseSettings):
             if cleaned:
                 origins.append(cleaned)
         return origins
+
+    @property
+    def snapshot_exclude_dirs(self) -> List[str]:
+        raw = self.snapshot_exclude_dirs_raw
+        if not raw:
+            return []
+        entries: List[str] = []
+        for entry in raw.split(","):
+            cleaned = entry.strip()
+            if cleaned:
+                entries.append(cleaned)
+        return entries
 
     @model_validator(mode="after")
     def _validate_workspace(self) -> "Settings":

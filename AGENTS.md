@@ -35,3 +35,8 @@
   - Set `RESEND_API_KEY` and `RESEND_FROM` in the backend environment.
   - Schedule metadata supports `email.recipients`, `email.subject`, and `email.send_on_error`.
   - Subject templates support `{{workspace}}`, `{{schedule}}`, `{{status}}`, `{{date}}`, `{{timestamp}}`.
+
+## Workspace snapshots
+
+- Snapshots are capped by `SNAPSHOT_MAX_MB` (default 50 MB).
+- Optional `SNAPSHOT_EXCLUDE_DIRS` can add comma-separated directory names to skip during snapshotting.

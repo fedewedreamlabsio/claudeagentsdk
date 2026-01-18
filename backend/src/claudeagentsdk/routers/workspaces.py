@@ -60,7 +60,8 @@ logger = logging.getLogger(__name__)
 
 
 MCP_CONFIG_FILENAME = ".mcp.json"
-MAX_SNAPSHOT_SIZE_BYTES = 50 * 1024 * 1024  # 50MB
+DEFAULT_SNAPSHOT_EXCLUDE_DIRS = {".git", "node_modules", "__pycache__"}
+DEFAULT_SNAPSHOT_MAX_MB = 50
 CLI_TIMEOUT_SECONDS = 120
 CLI_MARKETPLACE_TIMEOUT_SECONDS = 300
 PLUGIN_SCOPE = "project"
@@ -166,15 +167,29 @@ def _validate_mcp_entries(entries: Dict[str, Any]) -> None:
             )
 
 
+def _snapshot_max_bytes() -> int:
+    settings = get_settings()
+    max_mb = settings.snapshot_max_mb or DEFAULT_SNAPSHOT_MAX_MB
+    return max_mb * 1024 * 1024
+
+
+def _snapshot_exclude_dirs() -> set[str]:
+    settings = get_settings()
+    extra = set(settings.snapshot_exclude_dirs or [])
+    return DEFAULT_SNAPSHOT_EXCLUDE_DIRS | extra
+
+
 def _iter_workspace_files(workspace_dir: Path, *, include_hidden: bool) -> List[Path]:
     results: List[Path] = []
     if not workspace_dir.exists():
         return results
 
+    exclude_dirs = _snapshot_exclude_dirs()
     for path in workspace_dir.rglob("*"):
-        if not include_hidden and any(part.startswith(".") for part in path.relative_to(workspace_dir).parts):
+        rel_parts = path.relative_to(workspace_dir).parts
+        if not include_hidden and any(part.startswith(".") for part in rel_parts):
             continue
-        if any(part in {".git", "node_modules", "__pycache__"} for part in path.relative_to(workspace_dir).parts):
+        if any(part in exclude_dirs for part in rel_parts):
             continue
         if path.is_file():
             results.append(path)
@@ -194,12 +209,13 @@ def _is_visible_workspace_filename(filename: str) -> bool:
 def _build_snapshot_zip(workspace_dir: Path, *, include_hidden: bool) -> Path:
     files = _iter_workspace_files(workspace_dir, include_hidden=include_hidden)
     total_size = 0
+    max_bytes = _snapshot_max_bytes()
     for file_path in files:
         try:
             total_size += file_path.stat().st_size
         except OSError:
             continue
-        if total_size > MAX_SNAPSHOT_SIZE_BYTES:
+        if total_size > max_bytes:
             raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Workspace snapshot too large")
 
     tmp = tempfile.NamedTemporaryFile(prefix="workspace-snapshot-", suffix=".zip", delete=False)
@@ -219,7 +235,7 @@ def _build_snapshot_zip(workspace_dir: Path, *, include_hidden: bool) -> Path:
 
 
 def _apply_snapshot_zip(content: bytes, workspace_dir: Path) -> None:
-    if len(content) > MAX_SNAPSHOT_SIZE_BYTES:
+    if len(content) > _snapshot_max_bytes():
         raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Workspace snapshot too large")
 
     workspace_dir.mkdir(parents=True, exist_ok=True)
