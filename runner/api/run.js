@@ -148,8 +148,9 @@ export default async function handler(req, res) {
       { path: '/vercel/sandbox/workspace.zip', content: snapshotBytes },
     ]);
 
-    const runAgentScript = String.raw`
+const runAgentScript = String.raw`
 import { query } from '@anthropic-ai/claude-agent-sdk';
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
@@ -316,6 +317,53 @@ function extractResultText(result) {
 
 let lastSlashCommandsKey = null;
 
+const MCP_SERVER_NAME_MAX_LEN = Number.parseInt(process.env.MCP_SERVER_NAME_MAX_LEN || '', 10) || 24;
+
+function sanitizeMcpServerName(rawName, used) {
+  const raw = String(rawName || '').trim() || 'mcp';
+  let safe = raw.replace(/[^A-Za-z0-9_.:-]/g, '_');
+  if (!safe) {
+    safe = 'mcp';
+  }
+  if (!/^[A-Za-z_]/.test(safe)) {
+    safe = 'mcp_' + safe;
+  }
+  if (safe.length > MCP_SERVER_NAME_MAX_LEN) {
+    const digest = crypto.createHash('sha1').update(raw).digest('hex').slice(0, 6);
+    const keep = Math.max(1, MCP_SERVER_NAME_MAX_LEN - 7);
+    safe = safe.slice(0, keep) + '_' + digest;
+  }
+  let candidate = safe;
+  if (used.has(candidate)) {
+    const digest = crypto.createHash('sha1').update(raw).digest('hex').slice(0, 6);
+    const keep = Math.max(1, MCP_SERVER_NAME_MAX_LEN - 7);
+    candidate = safe.slice(0, keep) + '_' + digest;
+    let suffix = 1;
+    while (used.has(candidate)) {
+      const suffixText = String(suffix);
+      const keepLen = Math.max(1, MCP_SERVER_NAME_MAX_LEN - (suffixText.length + 1));
+      candidate = safe.slice(0, keepLen) + '_' + suffixText;
+      suffix += 1;
+    }
+  }
+  used.add(candidate);
+  return candidate;
+}
+
+function sanitizeMcpServers(servers) {
+  const used = new Set();
+  const mapping = [];
+  const sanitized = {};
+  for (const [name, cfg] of Object.entries(servers || {})) {
+    const safeName = sanitizeMcpServerName(name, used);
+    sanitized[safeName] = cfg;
+    if (safeName !== name) {
+      mapping.push({ from: name, to: safeName });
+    }
+  }
+  return { sanitized, mapping };
+}
+
 function extractSlashCommands(msg) {
   const candidates = [
     msg?.slash_commands,
@@ -476,6 +524,25 @@ async function main() {
         .map((entry) => entry.name + ' (' + entry.missing.join(', ') + ')')
         .join('; ');
       await postEvents([{ type: 'log', payload: { content: 'Skipping MCP server(s) with missing secrets: ' + detail + '\n' } }]);
+    }
+    if (mcpServers) {
+      const normalized = sanitizeMcpServers(mcpServers);
+      mcpServers = Object.keys(normalized.sanitized).length ? normalized.sanitized : undefined;
+      if (normalized.mapping.length) {
+        const preview = normalized.mapping
+          .slice(0, 5)
+          .map((entry) => entry.from + ' -> ' + entry.to)
+          .join(', ');
+        const suffix = normalized.mapping.length > 5
+          ? ', +' + (normalized.mapping.length - 5) + ' more'
+          : '';
+        await postEvents([
+          {
+            type: 'log',
+            payload: { content: 'Adjusted MCP server names for tool compatibility: ' + preview + suffix + '\n' },
+          },
+        ]);
+      }
     }
   }
 

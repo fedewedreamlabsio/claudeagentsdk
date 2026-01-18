@@ -60,6 +60,7 @@ from claudeagentsdk.routers import schedules as schedules_router
 from claudeagentsdk.routers import secrets as secrets_router
 from claudeagentsdk.routers import sessions as sessions_router
 from claudeagentsdk.routers import workspaces as workspaces_router
+from claudeagentsdk.mcp import sanitize_mcp_servers
 from claudeagentsdk.secrets import load_user_secrets, resolve_secret_placeholders
 
 
@@ -500,11 +501,16 @@ async def websocket_endpoint(
                         resolved_servers[name] = resolved_cfg
 
                     if resolved_servers:
-                        mcp_servers_config = resolved_servers
+                        sanitized_servers, mapping = sanitize_mcp_servers(resolved_servers)
+                        mcp_servers_config = sanitized_servers
                         logger.info("Loading MCP config with %d servers for workspace %s: %s",
-                                   len(resolved_servers), workspace_id, list(resolved_servers.keys()))
+                                   len(mcp_servers_config), workspace_id, list(mcp_servers_config.keys()))
+                        if mapping:
+                            preview = ", ".join(f"{src} -> {dest}" for src, dest in mapping[:5])
+                            suffix = f", +{len(mapping) - 5} more" if len(mapping) > 5 else ""
+                            logger.info("Adjusted MCP server names for tool compatibility: %s%s", preview, suffix)
                         # Log full config (redact auth headers)
-                        for name, cfg in resolved_servers.items():
+                        for name, cfg in mcp_servers_config.items():
                             safe_cfg = {k: v for k, v in cfg.items() if k != "headers"}
                             safe_cfg["headers"] = "REDACTED" if "headers" in cfg else None
                             logger.info("  MCP server '%s' config: %s", name, safe_cfg)

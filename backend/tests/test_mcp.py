@@ -14,6 +14,7 @@ os.environ.setdefault("CLERK_TEST_MODE", "true")
 
 from app import app, _transform_mcp_config  # noqa: E402
 from claudeagentsdk.config import get_settings  # noqa: E402
+from claudeagentsdk.mcp import sanitize_mcp_servers  # noqa: E402
 
 
 pytestmark = pytest.mark.anyio
@@ -221,3 +222,36 @@ def test_mcp_config_legacy_format():
     # n8n defaults to HTTP because their endpoint is not SSE
     assert transformed["n8n-mcp"]["type"] == "http"
     assert transformed["n8n-mcp"]["url"] == "https://api.n8n-mcp.com"
+
+
+def _is_valid_tool_segment(name: str) -> bool:
+    if not name:
+        return False
+    if not (name[0].isalpha() or name[0] == "_"):
+        return False
+    return all(ch.isalnum() or ch in "_.:-" for ch in name)
+
+
+def test_mcp_server_name_sanitization():
+    servers = {
+        "@remi/engineering-marketplace": {"url": "https://example.com"},
+        "123tool": {"command": "tool"},
+        "safe-name": {"command": "ok"},
+        "safe/name": {"command": "ok2"},
+    }
+    sanitized, mapping = sanitize_mcp_servers(servers, max_len=24)
+    assert len(sanitized) == len(servers)
+    assert mapping
+    for name in sanitized:
+        assert len(name) <= 24
+        assert _is_valid_tool_segment(name)
+
+
+def test_mcp_server_name_collision_disambiguation():
+    servers = {
+        "foo/bar": {"url": "https://example.com"},
+        "foo_bar": {"url": "https://example.com/2"},
+    }
+    sanitized, _ = sanitize_mcp_servers(servers, max_len=24)
+    assert len(sanitized) == 2
+    assert len(set(sanitized.keys())) == 2
