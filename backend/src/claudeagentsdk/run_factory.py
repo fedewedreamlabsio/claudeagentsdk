@@ -53,14 +53,36 @@ def create_run_record(
 
     now = _utc_now()
     sandbox_id: str | None = None
+    cutoff = now - timedelta(hours=3, minutes=5)
+    reusable_statuses = {
+        AgentRunStatus.COMPLETED,
+        AgentRunStatus.ERROR,
+        AgentRunStatus.CANCELLED,
+    }
     if workspace_session and workspace_session.id:
-        cutoff = now - timedelta(hours=3, minutes=5)
         previous = (
             session.query(AgentRun)
             .filter(
                 AgentRun.workspace_session_id == workspace_session.id,
                 AgentRun.sandbox_id.isnot(None),
                 AgentRun.created_at >= cutoff,
+                AgentRun.status.in_(reusable_statuses),
+            )
+            .order_by(AgentRun.created_at.desc())
+            .first()
+        )
+        if previous and previous.sandbox_id:
+            sandbox_id = previous.sandbox_id
+
+    if sandbox_id is None:
+        previous = (
+            session.query(AgentRun)
+            .filter(
+                AgentRun.workspace_id == workspace.id,
+                AgentRun.user_id == user_id,
+                AgentRun.sandbox_id.isnot(None),
+                AgentRun.created_at >= cutoff,
+                AgentRun.status.in_(reusable_statuses),
             )
             .order_by(AgentRun.created_at.desc())
             .first()

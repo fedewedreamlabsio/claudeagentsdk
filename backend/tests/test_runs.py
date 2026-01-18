@@ -15,7 +15,7 @@ os.environ.setdefault("RESEND_FROM", "reports@example.com")
 from app import app  # noqa: E402
 from claudeagentsdk.db import SessionLocal  # noqa: E402
 from claudeagentsdk.internal_auth import require_runner_token  # noqa: E402
-from claudeagentsdk.models import Message, MessageRole, WorkspaceSchedule  # noqa: E402
+from claudeagentsdk.models import AgentRunStatus, Message, MessageRole, User, Workspace, WorkspaceSchedule  # noqa: E402
 from claudeagentsdk.run_factory import create_run_record  # noqa: E402
 
 pytestmark = pytest.mark.anyio
@@ -255,3 +255,33 @@ async def test_schedule_email_delivery(monkeypatch):
         assert payload["to"] == ["ops@example.com"]
         assert "Briefing" in payload["subject"]
         assert "Daily report content." in payload["text"]
+
+
+async def test_sandbox_reuse_across_workspace_sessions():
+    async with build_client() as client:
+        headers = auth_headers("reuse@example.com")
+        workspace_id = await _create_workspace(client, headers, name="Reuse Workspace")
+
+        with SessionLocal() as db:
+            user = db.query(User).filter(User.email == "reuse@example.com").first()
+            workspace = db.get(Workspace, workspace_id)
+            run, _ = create_run_record(
+                session=db,
+                workspace=workspace,
+                user_id=user.id,
+                message="Initial run",
+                session_title="Session 1",
+            )
+            run.sandbox_id = "sandbox-123"
+            run.status = AgentRunStatus.COMPLETED
+            db.add(run)
+            db.commit()
+
+        create_resp = await client.post(
+            "/api/runs",
+            json={"workspace_id": workspace_id, "message": "Follow-up run"},
+            headers=headers,
+        )
+        assert create_resp.status_code == 201, create_resp.text
+        run_payload = create_resp.json()
+        assert run_payload["sandbox_id"] == "sandbox-123"
