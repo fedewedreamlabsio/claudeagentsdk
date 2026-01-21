@@ -33,8 +33,21 @@ const ACTIVE_RUN_STORAGE_KEY = 'workspace-active-runs';
 const IDLE_RECONNECT_MS = 30000;
 const IDLE_STATUS_CHECK_MS = 20000;
 const IDLE_CHECK_INTERVAL_MS = 5000;
+const readEnvMs = (value, fallback) => {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
+  return parsed;
+};
+
 const STALE_QUEUED_TIMEOUT_MS = 60000; // Runs stuck in QUEUED for > 60s are considered failed
-const STALE_RUNNING_NO_EVENTS_MS = 120000; // Runs with no events for > 2 min are considered stale
+const STALE_RUNNING_NO_EVENTS_MS = readEnvMs(
+  import.meta.env.VITE_RUN_STALE_HARD_MS,
+  10 * 60 * 1000,
+); // Hard cap for long-running runs with no events
+const STALE_RUNNING_NO_STREAM_MS = readEnvMs(
+  import.meta.env.VITE_RUN_STALE_SOFT_MS,
+  2 * 60 * 1000,
+); // Soft cap if stream is also silent
 const MAX_SSE_BUFFER = 4 * 1024 * 1024;
 const MAX_RECONNECT_ATTEMPTS = 10;
 const storage =
@@ -293,8 +306,8 @@ export const useWorkspaceSession = (options) => {
   const reconnectTimerRef = useRef(null);
   const resumeActiveRunRef = useRef(null);
   const idleTimerRef = useRef(null);
-  const lastStreamActivityRef = useRef(0);
-  const lastEventAtRef = useRef(0);
+  const lastEventAtRef = useRef(0); // Last SSE activity (including pings).
+  const lastRunEventAtRef = useRef(0); // Last runner event payload.
   const lastStatusPollAtRef = useRef(0);
   const idleStatusCheckRef = useRef(false);
   const idleReconnectPendingRef = useRef(false);
@@ -390,6 +403,7 @@ export const useWorkspaceSession = (options) => {
     lastEventSeqRef.current = 0;
     lastStatusRef.current = null;
     lastEventAtRef.current = 0;
+    lastRunEventAtRef.current = 0;
     lastStatusPollAtRef.current = 0;
     reconnectAttemptsRef.current = 0;
   }, [abortStream]);
@@ -428,7 +442,7 @@ export const useWorkspaceSession = (options) => {
   }, []);
 
   const markStreamActivity = useCallback(() => {
-    lastStreamActivityRef.current = Date.now();
+    lastEventAtRef.current = Date.now();
   }, []);
 
   const persistActiveRunState = useCallback((overrides = {}) => {
@@ -450,6 +464,7 @@ export const useWorkspaceSession = (options) => {
     lastEventSeqRef.current = 0;
     lastStatusRef.current = null;
     lastEventAtRef.current = 0;
+    lastRunEventAtRef.current = 0;
     lastStatusPollAtRef.current = 0;
     reconnectAttemptsRef.current = 0;
     clearReconnectTimer();
@@ -569,8 +584,8 @@ export const useWorkspaceSession = (options) => {
 
   const handleRunEvent = useCallback((eventType, event) => {
     const payload = event?.payload || {};
-    lastStreamActivityRef.current = Date.now();
     lastEventAtRef.current = Date.now();
+    lastRunEventAtRef.current = Date.now();
     const seq = Number(event?.seq);
     if (Number.isFinite(seq)) {
       if (seq <= lastEventSeqRef.current) {
@@ -693,13 +708,13 @@ export const useWorkspaceSession = (options) => {
     stopIdleMonitor();
     if (typeof window === 'undefined') return;
     markStreamActivity();
-    lastEventAtRef.current = Date.now();
+    lastRunEventAtRef.current = Date.now();
     lastStatusPollAtRef.current = Date.now();
     idleTimerRef.current = window.setInterval(async () => {
       if (!activeRunRef.current || !streamingRef.current) return;
       const now = Date.now();
-      const streamIdleMs = now - lastStreamActivityRef.current;
-      const eventIdleMs = now - lastEventAtRef.current;
+      const streamIdleMs = now - lastEventAtRef.current;
+      const eventIdleMs = now - lastRunEventAtRef.current;
       const pollIdleMs = now - lastStatusPollAtRef.current;
       if (
         eventIdleMs >= IDLE_STATUS_CHECK_MS
@@ -734,20 +749,25 @@ export const useWorkspaceSession = (options) => {
             return;
           }
           // Detect stale RUNNING runs - runner crashed without reporting error
-          if (run?.status === 'running' && eventIdleMs > STALE_RUNNING_NO_EVENTS_MS) {
-            console.warn('[IdleMonitor] Run stuck in RUNNING with no events, treating as failed');
-            pushMessage({
-              id: `stale-error-${Date.now()}`,
-              role: 'system',
-              content: 'Runner stopped responding. Please try again.',
-              createdAt: new Date().toISOString(),
-              streaming: false,
-            });
-            finalizeRun('error');
-            if (sessionId) {
-              await refreshSessionDetail(sessionId, { silent: true });
+          if (run?.status === 'running') {
+            const hardStale = eventIdleMs > STALE_RUNNING_NO_EVENTS_MS;
+            const softStale = eventIdleMs > STALE_RUNNING_NO_STREAM_MS
+              && streamIdleMs > STALE_RUNNING_NO_STREAM_MS;
+            if (hardStale || softStale) {
+              console.warn('[IdleMonitor] Run stuck in RUNNING with no events, treating as failed');
+              pushMessage({
+                id: `stale-error-${Date.now()}`,
+                role: 'system',
+                content: 'Runner stopped responding. Please try again.',
+                createdAt: new Date().toISOString(),
+                streaming: false,
+              });
+              finalizeRun('error');
+              if (sessionId) {
+                await refreshSessionDetail(sessionId, { silent: true });
+              }
+              return;
             }
-            return;
           }
         } catch {
           // ignore and let reconnect logic handle it

@@ -4,6 +4,11 @@ import { Sandbox } from '@vercel/sandbox';
 const BACKEND_URL = process.env.BACKEND_URL;
 const RUNNER_TOKEN = process.env.RUNNER_TOKEN;
 const RUNNER_INVOKE_TOKEN = process.env.RUNNER_INVOKE_TOKEN;
+const HEARTBEAT_INTERVAL_MS = (() => {
+  const parsed = Number.parseInt(process.env.RUNNER_HEARTBEAT_MS || '', 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) return 30000;
+  return parsed;
+})();
 
 function getBackendApiBase() {
   if (!BACKEND_URL) return '';
@@ -624,55 +629,67 @@ async function main() {
   let compactNoticeSent = false;
   let clearNoticeSent = false;
 
-  for await (const msg of q) {
-    await maybePublishSlashCommands(msg);
-    if (msg.type === 'assistant') {
-      const chunk = extractText(msg.message);
-      if (chunk) {
-        assistantText += chunk;
+  const heartbeatTimer = HEARTBEAT_INTERVAL_MS > 0
+    ? setInterval(() => {
+      void postEvents([{ type: 'heartbeat', payload: { at: new Date().toISOString() } }]);
+    }, HEARTBEAT_INTERVAL_MS)
+    : null;
+
+  try {
+    for await (const msg of q) {
+      await maybePublishSlashCommands(msg);
+      if (msg.type === 'assistant') {
+        const chunk = extractText(msg.message);
+        if (chunk) {
+          assistantText += chunk;
+          if (IS_SLASH_COMMAND) {
+            hasCommandFeedback = true;
+          }
+          await postEvents([{ type: 'text', payload: { content: chunk } }]);
+        }
+      }
+
+      if (msg.type === 'system') {
+        if (IS_SLASH_COMMAND && msg.subtype === 'compact_boundary' && !compactNoticeSent) {
+          compactNoticeSent = true;
+          await postSystemEvent({
+            subtype: msg.subtype,
+            content: formatCompactMessage(msg.compact_metadata),
+          });
+        }
+        if (IS_SLASH_COMMAND && SLASH_COMMAND === '/clear' && msg.subtype === 'init' && !clearNoticeSent) {
+          clearNoticeSent = true;
+          await postSystemEvent({
+            subtype: msg.subtype,
+            content: 'Conversation cleared.',
+          });
+        }
+      }
+
+      if (msg.type === 'result') {
+        totalCostUsd = msg.total_cost_usd || 0;
+        isError = !!msg.is_error;
+        if (msg.subtype !== 'success') {
+          errors = msg.errors || [];
+        }
         if (IS_SLASH_COMMAND) {
-          hasCommandFeedback = true;
+          const resultText = extractResultText(msg.result).trim();
+          if (resultText) {
+            assistantText = assistantText
+              ? assistantText + '\n' + resultText
+              : resultText;
+            hasCommandFeedback = true;
+            await postEvents([{ type: 'text', payload: { content: resultText } }]);
+          }
+          if (msg.is_error && errors.length) {
+            await postSystemEvent({ content: errors.join('\n'), command: SLASH_COMMAND });
+          }
         }
-        await postEvents([{ type: 'text', payload: { content: chunk } }]);
       }
     }
-
-    if (msg.type === 'system') {
-      if (IS_SLASH_COMMAND && msg.subtype === 'compact_boundary' && !compactNoticeSent) {
-        compactNoticeSent = true;
-        await postSystemEvent({
-          subtype: msg.subtype,
-          content: formatCompactMessage(msg.compact_metadata),
-        });
-      }
-      if (IS_SLASH_COMMAND && SLASH_COMMAND === '/clear' && msg.subtype === 'init' && !clearNoticeSent) {
-        clearNoticeSent = true;
-        await postSystemEvent({
-          subtype: msg.subtype,
-          content: 'Conversation cleared.',
-        });
-      }
-    }
-
-    if (msg.type === 'result') {
-      totalCostUsd = msg.total_cost_usd || 0;
-      isError = !!msg.is_error;
-      if (msg.subtype !== 'success') {
-        errors = msg.errors || [];
-      }
-      if (IS_SLASH_COMMAND) {
-        const resultText = extractResultText(msg.result).trim();
-        if (resultText) {
-          assistantText = assistantText
-            ? assistantText + '\n' + resultText
-            : resultText;
-          hasCommandFeedback = true;
-          await postEvents([{ type: 'text', payload: { content: resultText } }]);
-        }
-        if (msg.is_error && errors.length) {
-          await postSystemEvent({ content: errors.join('\n'), command: SLASH_COMMAND });
-        }
-      }
+  } finally {
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
     }
   }
 
