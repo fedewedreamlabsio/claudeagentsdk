@@ -21,7 +21,11 @@ def validate_api_key(provider: APIProvider, api_key: str) -> None:
 
 def build_provider_env(provider: APIProvider, api_key: str) -> Dict[str, str]:
     if provider == APIProvider.ANTHROPIC:
-        return {"ANTHROPIC_API_KEY": api_key}
+        return {
+            "ANTHROPIC_API_KEY": api_key,
+            "ANTHROPIC_AUTH_TOKEN": "",
+            "ANTHROPIC_BASE_URL": "",
+        }
     if provider == APIProvider.OPENROUTER:
         return {
             "ANTHROPIC_BASE_URL": get_openrouter_base_url(),
