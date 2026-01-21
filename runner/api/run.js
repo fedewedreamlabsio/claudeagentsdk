@@ -165,6 +165,7 @@ const RUNNER_TOKEN = ${JSON.stringify(RUNNER_TOKEN)};
 const RUN_ID = ${JSON.stringify(runId)};
 const WORKSPACE_ID = ${JSON.stringify(run.workspace_id)};
 const PROMPT = ${JSON.stringify(run.input_message || '')};
+const HEARTBEAT_INTERVAL_MS = ${JSON.stringify(HEARTBEAT_INTERVAL_MS)};
 const SNAPSHOT_PATH = '/vercel/sandbox/workspace.zip';
 const WORKSPACE_DIR = '/vercel/sandbox/workspace';
 const TRIMMED_PROMPT = PROMPT.trim();
