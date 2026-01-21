@@ -555,13 +555,13 @@ async function main() {
     }
   })() : '';
   const providerSummary = [
-    `ANTHROPIC_API_KEY=${envVars.ANTHROPIC_API_KEY ? 'set' : 'unset'}`,
-    `ANTHROPIC_AUTH_TOKEN=${envVars.ANTHROPIC_AUTH_TOKEN ? 'set' : 'unset'}`,
-    `ANTHROPIC_BASE_URL=${baseHost || 'unset'}`,
-    `ANTHROPIC_MODEL=${envVars.ANTHROPIC_MODEL || 'unset'}`,
-    `MAX_THINKING_TOKENS=${envVars.MAX_THINKING_TOKENS || 'unset'}`,
+    'ANTHROPIC_API_KEY=' + (envVars.ANTHROPIC_API_KEY ? 'set' : 'unset'),
+    'ANTHROPIC_AUTH_TOKEN=' + (envVars.ANTHROPIC_AUTH_TOKEN ? 'set' : 'unset'),
+    'ANTHROPIC_BASE_URL=' + (baseHost || 'unset'),
+    'ANTHROPIC_MODEL=' + (envVars.ANTHROPIC_MODEL || 'unset'),
+    'MAX_THINKING_TOKENS=' + (envVars.MAX_THINKING_TOKENS || 'unset'),
   ].join(' ');
-  await postEvents([{ type: 'log', payload: { content: `Provider env: ${providerSummary}\n` } }]);
+  await postEvents([{ type: 'log', payload: { content: 'Provider env: ' + providerSummary + '\n' } }]);
 
   await setStatus('running');
   await postEvents([{ type: 'log', payload: { content: 'Sandbox hydrated. Starting agent...\n' } }]);
