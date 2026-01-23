@@ -56,6 +56,15 @@ const runCommand = async (sandbox, command, cwd = '/vercel/sandbox') => {
   }
 };
 
+const commandExists = async (sandbox, command) => {
+  try {
+    await runCommand(sandbox, `command -v ${command}`);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const apiBase = 'https://api.vercel.com';
 
 const apiFetch = async (path, options = {}) => {
@@ -136,8 +145,17 @@ const main = async () => {
 
   try {
     if (SYSTEM_PACKAGES) {
-      console.log(`Installing system packages: ${SYSTEM_PACKAGES}`);
-      await runCommand(sandbox, `sudo dnf install -y ${SYSTEM_PACKAGES}`);
+      const packages = SYSTEM_PACKAGES.split(/\s+/).filter(Boolean);
+      const hasCurl = await commandExists(sandbox, 'curl');
+      const filtered = hasCurl
+        ? packages.filter((pkg) => pkg !== 'curl')
+        : packages;
+      if (filtered.length) {
+        console.log(`Installing system packages: ${filtered.join(' ')}`);
+        await runCommand(sandbox, `sudo dnf install -y ${filtered.join(' ')}`);
+      } else {
+        console.log('System packages already present. Skipping dnf install.');
+      }
     }
 
     console.log('Ensuring /vercel/sandbox package.json exists');
