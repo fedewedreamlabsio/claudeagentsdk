@@ -1,5 +1,6 @@
 import { Sandbox } from '@vercel/sandbox';
 import { parseDurationMs } from '../lib/timeout.js';
+import { extendSandboxTimeout } from '../lib/sandbox.js';
 
 const BACKEND_URL = process.env.BACKEND_URL;
 const RUNNER_TOKEN = process.env.RUNNER_TOKEN;
@@ -137,6 +138,12 @@ export default async function handler(req, res) {
     } catch {
       sandbox = undefined;
     }
+  }
+
+  if (sandbox && reusedSandbox) {
+    await extendSandboxTimeout(sandbox, sandboxTimeoutMs, async (message) => {
+      await logRunnerEvent(`${message}\n`);
+    });
   }
 
   if (!sandbox) {
