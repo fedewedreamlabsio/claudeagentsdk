@@ -16,6 +16,7 @@
   - This runs:
     - Backend: `poetry run pytest` (from `backend/`)
     - Frontend: `npx vitest run` (from `frontend/`)
+    - Runner: `node --test runner/tests`
 
 ## Claude Code plugins
 

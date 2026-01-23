@@ -1,5 +1,5 @@
-import ms from 'ms';
 import { Sandbox } from '@vercel/sandbox';
+import { parseDurationMs } from '../lib/timeout.js';
 
 const BACKEND_URL = process.env.BACKEND_URL;
 const RUNNER_TOKEN = process.env.RUNNER_TOKEN;
@@ -53,6 +53,7 @@ export default async function handler(req, res) {
   }
 
   const { runId, timeout = '3h5m', vcpus = 2 } = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+  const sandboxTimeoutMs = parseDurationMs(timeout);
   if (!runId) {
     res.status(400).json({ error: 'runId is required' });
     return;
@@ -79,7 +80,7 @@ export default async function handler(req, res) {
   const createSandbox = async ({ useSnapshot } = {}) => {
     const options = {
       resources: { vcpus },
-      timeout: ms(timeout),
+      timeout: sandboxTimeoutMs,
       runtime: 'node22',
     };
     if (useSnapshot && SANDBOX_SNAPSHOT_ID) {

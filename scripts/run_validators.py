@@ -51,6 +51,21 @@ def main() -> None:
         use_shell=use_shell,
     )
 
+    runner_cmd: list[str] | str
+    use_shell = False
+    if is_windows:
+        runner_cmd = "node --test runner/tests"
+        use_shell = True
+    else:
+        runner_cmd = ["node", "--test", "runner/tests"]
+
+    run_command(
+        "Runner tests (node --test)",
+        runner_cmd,
+        ROOT,
+        use_shell=use_shell,
+    )
+
 
 if __name__ == "__main__":
     main()
