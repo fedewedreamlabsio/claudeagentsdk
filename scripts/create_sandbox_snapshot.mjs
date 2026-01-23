@@ -124,7 +124,14 @@ const redeployLatest = async () => {
   if (!PROJECT_ID || !TOKEN) {
     throw new Error('VERCEL_PROJECT_ID and VERCEL_TOKEN are required to redeploy');
   }
-  const deployments = await apiFetch(`/v6/deployments?projectId=${PROJECT_ID}&limit=1`);
+  let deployments;
+  try {
+    console.log('Fetching latest deployment via /v6/deployments');
+    deployments = await apiFetch(`/v6/deployments?projectId=${PROJECT_ID}&limit=1`);
+  } catch (error) {
+    console.warn('Failed to list deployments via /v6. Retrying with /v13.', error?.message || error);
+    deployments = await apiFetch(`/v13/deployments?projectId=${PROJECT_ID}&limit=1`);
+  }
   const list = Array.isArray(deployments?.deployments) ? deployments.deployments : [];
   const latest = list[0];
   const candidateIds = [latest?.uid, latest?.id].filter(Boolean);
@@ -139,6 +146,7 @@ const redeployLatest = async () => {
   for (const deploymentId of candidateIds) {
     for (const redeployPath of redeployPaths) {
       try {
+        console.log(`Redeploy attempt: ${redeployPath(deploymentId)}`);
         await apiFetch(redeployPath(deploymentId), { method: 'POST' });
         return deploymentId;
       } catch (error) {
