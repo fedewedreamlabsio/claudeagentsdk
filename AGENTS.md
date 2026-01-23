@@ -53,3 +53,4 @@
     - Use `DRY_RUN=1` to print actions without calling the Vercel API.
 - GitHub Action: `.github/workflows/sandbox-snapshot.yml` runs twice weekly.
   - Requires repo secrets: `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`, `VERCEL_TOKEN`.
+  - Uses Node 20 to satisfy `@vercel/sandbox`/undici globals.
