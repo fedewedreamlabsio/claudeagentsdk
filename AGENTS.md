@@ -51,3 +51,5 @@
   - Optional automation: set `SNAPSHOT_UPDATE_VERCEL=1` to update `SANDBOX_SNAPSHOT_ID` on Vercel.
     - Controls: `VERCEL_ENV_KEY`, `VERCEL_ENV_TARGET`, `VERCEL_ENV_TYPE`, `VERCEL_REDEPLOY`.
     - Use `DRY_RUN=1` to print actions without calling the Vercel API.
+- GitHub Action: `.github/workflows/sandbox-snapshot.yml` runs twice weekly.
+  - Requires repo secrets: `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`, `VERCEL_TOKEN`.
