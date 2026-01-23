@@ -127,16 +127,26 @@ const redeployLatest = async () => {
   const deployments = await apiFetch(`/v6/deployments?projectId=${PROJECT_ID}&limit=1`);
   const list = Array.isArray(deployments?.deployments) ? deployments.deployments : [];
   const latest = list[0];
-  const deploymentId = latest?.id || latest?.uid;
-  if (!deploymentId) {
+  const candidateIds = [latest?.uid, latest?.id].filter(Boolean);
+  if (!candidateIds.length) {
     throw new Error('No deployment found to redeploy');
   }
-  try {
-    await apiFetch(`/v13/deployments/${deploymentId}/redeploy`, { method: 'POST' });
-  } catch (error) {
-    await apiFetch(`/v6/deployments/${deploymentId}/redeploy`, { method: 'POST' });
+  const redeployPaths = [
+    (id) => `/v13/deployments/${id}/redeploy`,
+    (id) => `/v6/deployments/${id}/redeploy`,
+  ];
+  let lastError;
+  for (const deploymentId of candidateIds) {
+    for (const redeployPath of redeployPaths) {
+      try {
+        await apiFetch(redeployPath(deploymentId), { method: 'POST' });
+        return deploymentId;
+      } catch (error) {
+        lastError = error;
+      }
+    }
   }
-  return deploymentId;
+  throw lastError || new Error('Redeploy failed');
 };
 
 const main = async () => {
