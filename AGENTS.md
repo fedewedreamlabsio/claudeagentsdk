@@ -40,3 +40,11 @@
 
 - Snapshots are capped by `SNAPSHOT_MAX_MB` (default 50 MB).
 - Optional `SNAPSHOT_EXCLUDE_DIRS` can add comma-separated directory names to skip during snapshotting.
+
+## Vercel sandbox snapshots
+
+- Runner can start from a Vercel sandbox snapshot when `SANDBOX_SNAPSHOT_ID` is set.
+- Create a snapshot with `scripts/create_sandbox_snapshot.mjs` (requires `@vercel/sandbox` access).
+  - Environment: `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`, `VERCEL_TOKEN`.
+  - Defaults: installs `curl ca-certificates`, `@anthropic-ai/claude-agent-sdk`, `adm-zip`, and `@anthropic-ai/claude-code`.
+  - Optional overrides: `SNAPSHOT_SYSTEM_PACKAGES`, `SNAPSHOT_NPM_PACKAGES`, `SNAPSHOT_GLOBAL_NPM_PACKAGES`, `SNAPSHOT_VCPUS`, `SNAPSHOT_TIMEOUT_MS`.
