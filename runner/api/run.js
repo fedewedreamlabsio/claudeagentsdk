@@ -4,6 +4,7 @@ import { Sandbox } from '@vercel/sandbox';
 const BACKEND_URL = process.env.BACKEND_URL;
 const RUNNER_TOKEN = process.env.RUNNER_TOKEN;
 const RUNNER_INVOKE_TOKEN = process.env.RUNNER_INVOKE_TOKEN;
+const SANDBOX_SNAPSHOT_ID = (process.env.SANDBOX_SNAPSHOT_ID || '').trim();
 const HEARTBEAT_INTERVAL_MS = (() => {
   const parsed = Number.parseInt(process.env.RUNNER_HEARTBEAT_MS || '', 10);
   if (!Number.isFinite(parsed) || parsed <= 0) return 30000;
@@ -73,12 +74,19 @@ export default async function handler(req, res) {
   let sandbox;
   let reusedSandbox = false;
   let sandboxRetry = false;
+  let snapshotUsed = false;
 
-  const createSandbox = async () => Sandbox.create({
-    resources: { vcpus },
-    timeout: ms(timeout),
-    runtime: 'node22',
-  });
+  const createSandbox = async ({ useSnapshot } = {}) => {
+    const options = {
+      resources: { vcpus },
+      timeout: ms(timeout),
+      runtime: 'node22',
+    };
+    if (useSnapshot && SANDBOX_SNAPSHOT_ID) {
+      options.source = { type: 'snapshot', snapshotId: SANDBOX_SNAPSHOT_ID };
+    }
+    return Sandbox.create(options);
+  };
 
   const persistSandboxId = async () => fetch(backendUrl(`/api/runs/${runId}/status`), {
     method: 'POST',
@@ -131,7 +139,18 @@ export default async function handler(req, res) {
   }
 
   if (!sandbox) {
-    sandbox = await createSandbox();
+    if (SANDBOX_SNAPSHOT_ID) {
+      try {
+        sandbox = await createSandbox({ useSnapshot: true });
+        snapshotUsed = true;
+      } catch (error) {
+        const detail = error?.message ? ` (${error.message})` : '';
+        await logRunnerEvent(`Sandbox snapshot ${SANDBOX_SNAPSHOT_ID} failed${detail}. Falling back to a fresh sandbox.\n`);
+        sandbox = await createSandbox({ useSnapshot: false });
+      }
+    } else {
+      sandbox = await createSandbox({ useSnapshot: false });
+    }
   }
 
   // Persist sandbox_id for future runs (best-effort).
@@ -935,7 +954,9 @@ main().catch(async (error) => {
             payload: {
               content: reusedSandbox
                 ? `Runner invoked. Reusing sandbox ${sandbox.sandboxId}.\n`
-                : `Runner invoked (sandbox ${sandbox.sandboxId}). Bootstrapping...\n`,
+                : snapshotUsed
+                  ? `Runner invoked (sandbox ${sandbox.sandboxId}) from snapshot ${SANDBOX_SNAPSHOT_ID}. Bootstrapping...\n`
+                  : `Runner invoked (sandbox ${sandbox.sandboxId}). Bootstrapping...\n`,
             },
           },
         ],
