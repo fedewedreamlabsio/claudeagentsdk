@@ -560,6 +560,18 @@ async function main() {
       return baseUrl;
     }
   })() : '';
+  const isOpenRouter = baseHost.includes('openrouter.ai');
+  if (mcpServers && isOpenRouter) {
+    await postEvents([
+      {
+        type: 'log',
+        payload: {
+          content: 'OpenRouter detected. MCP servers are disabled to avoid tool schema incompatibilities.\n',
+        },
+      },
+    ]);
+    mcpServers = undefined;
+  }
   const providerSummary = [
     'ANTHROPIC_API_KEY=' + (envVars.ANTHROPIC_API_KEY ? 'set' : 'unset'),
     'ANTHROPIC_AUTH_TOKEN=' + (envVars.ANTHROPIC_AUTH_TOKEN ? 'set' : 'unset'),
