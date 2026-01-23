@@ -50,6 +50,7 @@
   - Optional overrides: `SNAPSHOT_SYSTEM_PACKAGES`, `SNAPSHOT_NPM_PACKAGES`, `SNAPSHOT_GLOBAL_NPM_PACKAGES`, `SNAPSHOT_VCPUS`, `SNAPSHOT_TIMEOUT_MS`.
   - Optional automation: set `SNAPSHOT_UPDATE_VERCEL=1` to update `SANDBOX_SNAPSHOT_ID` on Vercel.
     - Controls: `VERCEL_ENV_KEY`, `VERCEL_ENV_TARGET`, `VERCEL_ENV_TYPE`, `VERCEL_REDEPLOY`.
+    - Optional redeploy hook: set `VERCEL_DEPLOY_HOOK_URL` (and optional `VERCEL_DEPLOY_HOOK_METHOD`) to trigger a deploy hook instead of the API redeploy.
     - Use `DRY_RUN=1` to print actions without calling the Vercel API.
 - GitHub Action: `.github/workflows/sandbox-snapshot.yml` runs twice weekly.
   - Requires repo secrets: `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`, `VERCEL_TOKEN`.

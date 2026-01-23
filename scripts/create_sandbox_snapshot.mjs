@@ -23,6 +23,8 @@ const ENV_TARGETS = (process.env.VERCEL_ENV_TARGET || 'production')
   .map((target) => target.trim())
   .filter(Boolean);
 const ENV_TYPE = (process.env.VERCEL_ENV_TYPE || 'encrypted').trim();
+const DEPLOY_HOOK_URL = (process.env.VERCEL_DEPLOY_HOOK_URL || '').trim();
+const DEPLOY_HOOK_METHOD = (process.env.VERCEL_DEPLOY_HOOK_METHOD || 'POST').toUpperCase();
 const SHOULD_REDEPLOY = !['0', 'false', 'no'].includes(
   String(process.env.VERCEL_REDEPLOY || '').toLowerCase(),
 );
@@ -88,6 +90,18 @@ const apiFetch = async (path, options = {}) => {
     return null;
   }
   return resp.json();
+};
+
+const triggerDeployHook = async () => {
+  if (!DEPLOY_HOOK_URL) {
+    return false;
+  }
+  const resp = await fetch(DEPLOY_HOOK_URL, { method: DEPLOY_HOOK_METHOD });
+  if (!resp.ok) {
+    const text = await resp.text().catch(() => '');
+    throw new Error(`Vercel deploy hook ${resp.status}: ${text}`);
+  }
+  return true;
 };
 
 const upsertEnvVar = async (snapshotId) => {
@@ -222,9 +236,26 @@ const main = async () => {
         }
 
         if (SHOULD_REDEPLOY) {
-          console.log('Redeploying latest deployment...');
-          const deploymentId = await redeployLatest();
-          console.log('Redeploy triggered:', deploymentId);
+          try {
+            if (DEPLOY_HOOK_URL) {
+              console.log('Triggering Vercel deploy hook...');
+              await triggerDeployHook();
+              console.log('Deploy hook triggered.');
+            } else {
+              console.log('Redeploying latest deployment...');
+              const deploymentId = await redeployLatest();
+              console.log('Redeploy triggered:', deploymentId);
+            }
+          } catch (error) {
+            const message = error?.message || String(error);
+            if (!DEPLOY_HOOK_URL && message.includes('404')) {
+              console.warn(
+                'Redeploy endpoint not available. Add VERCEL_DEPLOY_HOOK_URL to automate redeploys.',
+              );
+            } else {
+              throw error;
+            }
+          }
         }
       }
     }
