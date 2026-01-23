@@ -4,12 +4,28 @@ const SYSTEM_PACKAGES = (process.env.SNAPSHOT_SYSTEM_PACKAGES || 'curl ca-certif
 const NPM_PACKAGES = (process.env.SNAPSHOT_NPM_PACKAGES || '@anthropic-ai/claude-agent-sdk adm-zip').trim();
 const GLOBAL_NPM_PACKAGES = (process.env.SNAPSHOT_GLOBAL_NPM_PACKAGES || '@anthropic-ai/claude-code').trim();
 
+const UPDATE_VERCEL_ENV = ['1', 'true', 'yes'].includes(
+  String(process.env.SNAPSHOT_UPDATE_VERCEL || '').toLowerCase(),
+);
+const DRY_RUN = ['1', 'true', 'yes'].includes(
+  String(process.env.DRY_RUN || '').toLowerCase(),
+);
+
 const VCPUS = Number.parseInt(process.env.SNAPSHOT_VCPUS || '2', 10) || 2;
 const TIMEOUT_MS = Number.parseInt(process.env.SNAPSHOT_TIMEOUT_MS || '', 10) || 45 * 60 * 1000;
 
 const TEAM_ID = (process.env.VERCEL_TEAM_ID || '').trim();
 const PROJECT_ID = (process.env.VERCEL_PROJECT_ID || '').trim();
 const TOKEN = (process.env.VERCEL_TOKEN || '').trim();
+const ENV_KEY = (process.env.VERCEL_ENV_KEY || 'SANDBOX_SNAPSHOT_ID').trim();
+const ENV_TARGETS = (process.env.VERCEL_ENV_TARGET || 'production')
+  .split(',')
+  .map((target) => target.trim())
+  .filter(Boolean);
+const ENV_TYPE = (process.env.VERCEL_ENV_TYPE || 'encrypted').trim();
+const SHOULD_REDEPLOY = !['0', 'false', 'no'].includes(
+  String(process.env.VERCEL_REDEPLOY || '').toLowerCase(),
+);
 
 const sandboxOptions = {
   resources: { vcpus: VCPUS },
@@ -38,6 +54,80 @@ const runCommand = async (sandbox, command, cwd = '/vercel/sandbox') => {
       throw new Error(detail || `Command failed: ${command}`);
     }
   }
+};
+
+const apiBase = 'https://api.vercel.com';
+
+const apiFetch = async (path, options = {}) => {
+  const url = new URL(`${apiBase}${path}`);
+  if (TEAM_ID) {
+    url.searchParams.set('teamId', TEAM_ID);
+  }
+  const resp = await fetch(url.toString(), {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${TOKEN}`,
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+  });
+  if (!resp.ok) {
+    const text = await resp.text().catch(() => '');
+    throw new Error(`Vercel API ${resp.status}: ${text}`);
+  }
+  if (resp.status === 204) {
+    return null;
+  }
+  return resp.json();
+};
+
+const upsertEnvVar = async (snapshotId) => {
+  if (!PROJECT_ID || !TOKEN) {
+    throw new Error('VERCEL_PROJECT_ID and VERCEL_TOKEN are required to update env vars');
+  }
+  const envs = await apiFetch(`/v9/projects/${PROJECT_ID}/env`);
+  const entries = Array.isArray(envs?.envs) ? envs.envs : [];
+  const matching = entries.find((env) => env.key === ENV_KEY);
+  const payload = {
+    key: ENV_KEY,
+    value: snapshotId,
+    type: ENV_TYPE,
+    target: matching?.target || ENV_TARGETS,
+  };
+
+  if (matching?.id || matching?.uid) {
+    const envId = matching.id || matching.uid;
+    await apiFetch(`/v9/projects/${PROJECT_ID}/env/${envId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    return { updated: true, envId };
+  }
+
+  const created = await apiFetch(`/v9/projects/${PROJECT_ID}/env`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return { created: true, envId: created?.id || created?.uid };
+};
+
+const redeployLatest = async () => {
+  if (!PROJECT_ID || !TOKEN) {
+    throw new Error('VERCEL_PROJECT_ID and VERCEL_TOKEN are required to redeploy');
+  }
+  const deployments = await apiFetch(`/v6/deployments?projectId=${PROJECT_ID}&limit=1`);
+  const list = Array.isArray(deployments?.deployments) ? deployments.deployments : [];
+  const latest = list[0];
+  const deploymentId = latest?.id || latest?.uid;
+  if (!deploymentId) {
+    throw new Error('No deployment found to redeploy');
+  }
+  try {
+    await apiFetch(`/v13/deployments/${deploymentId}/redeploy`, { method: 'POST' });
+  } catch (error) {
+    await apiFetch(`/v6/deployments/${deploymentId}/redeploy`, { method: 'POST' });
+  }
+  return deploymentId;
 };
 
 const main = async () => {
@@ -79,6 +169,29 @@ const main = async () => {
     const snapshot = await sandbox.snapshot();
     console.log('Snapshot created:', snapshot.snapshotId);
     console.log('Set SANDBOX_SNAPSHOT_ID to this value in the runner environment.');
+
+    if (UPDATE_VERCEL_ENV) {
+      if (DRY_RUN) {
+        console.log('[dry-run] Would update Vercel env', ENV_KEY, 'targets:', ENV_TARGETS.join(','));
+        if (SHOULD_REDEPLOY) {
+          console.log('[dry-run] Would redeploy latest deployment');
+        }
+      } else {
+        console.log('Updating Vercel env...');
+        const result = await upsertEnvVar(snapshot.snapshotId);
+        if (result.updated) {
+          console.log('Updated env var', ENV_KEY);
+        } else if (result.created) {
+          console.log('Created env var', ENV_KEY);
+        }
+
+        if (SHOULD_REDEPLOY) {
+          console.log('Redeploying latest deployment...');
+          const deploymentId = await redeployLatest();
+          console.log('Redeploy triggered:', deploymentId);
+        }
+      }
+    }
   } catch (error) {
     console.error('Snapshot creation failed:', error?.message || error);
     await sandbox.stop().catch(() => null);
