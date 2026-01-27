@@ -20,6 +20,11 @@ Default auth provider is Clerk:
 - Backend verifies the Clerk session token.
 - The backend maps the Clerk `sub` to its internal `User` record.
 
+Example header:
+```
+Authorization: Bearer <clerk_session_token>
+```
+
 For local/dev, `CLERK_TEST_MODE=true` accepts a test token format:
 - `Authorization: Bearer test-user:<user_id>:<email>`
 
