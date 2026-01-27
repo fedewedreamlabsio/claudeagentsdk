@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import AsyncGenerator
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
@@ -35,6 +35,7 @@ from ..models import (
     User,
     Workspace,
     WorkspaceAPIKey,
+    WorkspaceFile,
     WorkspaceSchedule,
     WorkspaceSession,
 )
@@ -42,7 +43,7 @@ from ..schemas import RunAssistantMessageWrite, RunCreate, RunEventAppend, RunOn
 from ..run_dispatch import dispatch_run
 from ..run_factory import create_run_record
 from ..secrets import build_secret_env_key, load_user_secrets
-from ..workspace_ops import cleanup_expired_workspaces, create_workspace_record
+from ..workspace_ops import cleanup_expired_workspaces, create_workspace_record, sanitize_filename
 
 
 router = APIRouter(prefix="/api/runs", tags=["runs"])
@@ -250,6 +251,82 @@ def create_one_off_run(
         workspace_session_id=None,
         schedule_id=None,
         session_title=f"One-off: {workspace_name}",
+    )
+
+    background_tasks.add_task(dispatch_run, run.id)
+    return _to_run_read(run)
+
+
+@router.post("/one-off/files", response_model=RunRead, status_code=status.HTTP_201_CREATED)
+async def create_one_off_run_with_files(
+    message: str = Form(...),
+    files: list[UploadFile] = File(...),
+    ttl_hours: int | None = Form(None),
+    workspace_name: str | None = Form(None),
+    workspace_description: str | None = Form(None),
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    text = message.strip()
+    if not text:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Message is required")
+    if not files:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="At least one file is required")
+
+    cleanup_expired_workspaces(session)
+    settings = get_settings()
+
+    effective_ttl = ttl_hours if ttl_hours is not None else settings.ephemeral_ttl_hours
+    if effective_ttl <= 0:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ttl_hours must be positive")
+
+    name = (workspace_name or "").strip()
+    if not name:
+        name = f"One-off {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')}"
+
+    workspace = create_workspace_record(
+        session,
+        owner_id=current_user.id,
+        name=name,
+        description=workspace_description,
+        is_ephemeral=True,
+        ttl_hours=effective_ttl,
+    )
+
+    max_bytes = settings.snapshot_max_mb * 1024 * 1024
+    workspace_dir = Path(workspace.directory_path)
+    for upload in files:
+        safe_filename = sanitize_filename(upload.filename)
+        if not safe_filename:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid filename")
+        content = await upload.read()
+        if len(content) > max_bytes:
+            raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="File too large")
+        file_path = workspace_dir / safe_filename
+        with file_path.open("wb") as buffer:
+            buffer.write(content)
+
+        session.add(
+            WorkspaceFile(
+                workspace_id=workspace.id,
+                filename=safe_filename,
+                original_filename=upload.filename,
+                file_size=len(content),
+                mime_type=upload.content_type,
+                uploaded_by=current_user.id,
+            )
+        )
+    session.commit()
+
+    run, _ = create_run_record(
+        session,
+        workspace=workspace,
+        user_id=current_user.id,
+        message=text,
+        workspace_session_id=None,
+        schedule_id=None,
+        session_title=f"One-off: {name}",
     )
 
     background_tasks.add_task(dispatch_run, run.id)

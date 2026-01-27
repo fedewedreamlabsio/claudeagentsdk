@@ -1,7 +1,6 @@
 import io
 import json
 import logging
-import re
 import shutil
 import subprocess
 import tempfile
@@ -31,7 +30,12 @@ from ..models import (
     WorkspaceAPIKey,
     WorkspaceFile,
 )
-from ..workspace_ops import cleanup_expired_workspaces, create_workspace_record, delete_workspace_data
+from ..workspace_ops import (
+    cleanup_expired_workspaces,
+    create_workspace_record,
+    delete_workspace_data,
+    sanitize_filename,
+)
 from ..schemas import (
     CLICommandResponse,
     MarketplaceAddRequest,
@@ -61,15 +65,6 @@ DEFAULT_SNAPSHOT_MAX_MB = 50
 CLI_TIMEOUT_SECONDS = 120
 CLI_MARKETPLACE_TIMEOUT_SECONDS = 300
 PLUGIN_SCOPE = "project"
-
-
-def sanitize_filename(filename: str) -> str:
-    """Sanitize filename to prevent directory traversal"""
-    # Remove path components
-    filename = filename.split("/")[-1].split("\\")[-1]
-    # Allow only alphanumeric, dots, dashes, underscores
-    filename = re.sub(r'[^\w\.\-]', '_', filename)
-    return filename[:255]  # Limit length
 
 
 def _ensure_within_workspace(workspace: Workspace, path: Path) -> Path:

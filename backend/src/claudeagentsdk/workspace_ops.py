@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,6 +23,12 @@ from .models import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def sanitize_filename(filename: str) -> str:
+    filename = filename.split("/")[-1].split("\\")[-1]
+    filename = re.sub(r"[^\w\.\-]", "_", filename)
+    return filename[:255]
 
 
 def create_workspace_record(

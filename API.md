@@ -54,6 +54,7 @@ Current API paths are rooted at `/api`. A `/api/v1` prefix is planned when the c
 ### Runs
 - `POST /api/runs`
 - `POST /api/runs/one-off`
+- `POST /api/runs/one-off/files` (multipart form)
 - `GET /api/runs/{run_id}`
 - `GET /api/runs/{run_id}/events` (SSE stream)
 - `POST /api/runs/{run_id}/start`
@@ -62,6 +63,7 @@ Current API paths are rooted at `/api`. A `/api/v1` prefix is planned when the c
 One-off runs create ephemeral workspaces that are hidden from default workspace listings.
 - TTL defaults to `EPHEMERAL_TTL_HOURS` and can be overridden per request.
 - Expiration is set on run completion; cleanup is performed via internal maintenance.
+- File uploads use `POST /api/runs/one-off/files` and are limited by `SNAPSHOT_MAX_MB` per file.
 
 ### Secrets
 - `GET /api/secrets`
