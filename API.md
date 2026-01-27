@@ -90,7 +90,30 @@ They are excluded from the OpenAPI schema.
 ## Run Events (SSE)
 Runs stream events via `GET /api/runs/{run_id}/events` with `text/event-stream`.
 - Clients should reconnect with `Last-Event-ID` and `after` query param.
-- Event catalog and payload schema will be documented in the next iteration.
+- Each event includes `id` (sequence), `event`, and JSON `data`:
+  ```json
+  {
+    "id": "<uuid>",
+    "run_id": "<uuid>",
+    "seq": 12,
+    "type": "text",
+    "payload": { "content": "..." },
+    "created_at": "2026-01-01T12:00:00Z"
+  }
+  ```
+- Reconnect behavior:
+  - Send `Last-Event-ID: <seq>` and/or `?after=<seq>`.
+  - The server resumes from the highest of the two values.
+  - Comment pings (`: ping`) may appear every ~15s during idle periods.
+
+### Event Catalog
+- `status`: `{ status, error_message?, total_cost_usd? }`
+- `log`: `{ content }`
+- `text`: `{ content }`
+- `tool_event`: `{ event_id, tool_name, tool_input, tool_output?, status, error? }`
+- `heartbeat`: `{ at }`
+- `system`: `{ subtype, ... }` (e.g. init payload with slash command metadata)
+- `error`: `{ message }`
 
 ## Error Envelope
 Errors use standard HTTP status codes with JSON payloads:
