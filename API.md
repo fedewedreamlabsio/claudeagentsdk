@@ -71,6 +71,7 @@ Current API paths are rooted at `/api`. A `/api/v1` prefix is planned when the c
 
 ## Internal Endpoints (Runner/cron only)
 These endpoints are protected by `X-Runner-Token` and are not intended for frontend use.
+They are excluded from the OpenAPI schema.
 
 ### Runs (internal)
 - `GET /api/runs/{run_id}/internal`

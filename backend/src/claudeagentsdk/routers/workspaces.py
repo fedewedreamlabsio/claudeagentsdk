@@ -1000,7 +1000,7 @@ async def upload_workspace_snapshot(
     _apply_snapshot_zip(content, workspace_dir)
 
 
-@router.get("/{workspace_id}/snapshot/internal")
+@router.get("/{workspace_id}/snapshot/internal", include_in_schema=False)
 def download_workspace_snapshot_internal(
     workspace_id: UUID,
     background_tasks: BackgroundTasks,
@@ -1026,7 +1026,7 @@ def download_workspace_snapshot_internal(
     )
 
 
-@router.post("/{workspace_id}/snapshot/internal", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/{workspace_id}/snapshot/internal", status_code=status.HTTP_204_NO_CONTENT, include_in_schema=False)
 async def upload_workspace_snapshot_internal(
     workspace_id: UUID,
     file: UploadFile = File(...),

@@ -304,7 +304,7 @@ def run_schedule_now(
     return ScheduleDispatchResponse(dispatched=1, schedule_ids=[schedule.id])
 
 
-@router.post("/schedules/dispatch", response_model=ScheduleDispatchResponse)
+@router.post("/schedules/dispatch", response_model=ScheduleDispatchResponse, include_in_schema=False)
 def dispatch_due_schedules(
     background_tasks: BackgroundTasks,
     limit: int = Query(25, ge=1, le=200),

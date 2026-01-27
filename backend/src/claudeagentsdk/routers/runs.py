@@ -222,7 +222,7 @@ def get_run(
     return _to_run_read(run)
 
 
-@router.get("/{run_id}/internal", response_model=RunRead)
+@router.get("/{run_id}/internal", response_model=RunRead, include_in_schema=False)
 def get_run_internal(
     run_id: UUID,
     _: str = Depends(require_runner_token),
@@ -234,7 +234,7 @@ def get_run_internal(
     return _to_run_read(run)
 
 
-@router.get("/{run_id}/env/internal")
+@router.get("/{run_id}/env/internal", include_in_schema=False)
 def get_run_env_internal(
     run_id: UUID,
     _: str = Depends(require_runner_token),
@@ -382,7 +382,7 @@ async def stream_run_events(
     )
 
 
-@router.post("/{run_id}/events", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/{run_id}/events", status_code=status.HTTP_204_NO_CONTENT, include_in_schema=False)
 def append_run_events(
     run_id: UUID,
     payload: RunEventAppend,
@@ -415,7 +415,7 @@ def append_run_events(
     session.commit()
 
 
-@router.post("/{run_id}/status", response_model=RunRead)
+@router.post("/{run_id}/status", response_model=RunRead, include_in_schema=False)
 def update_run_status(
     run_id: UUID,
     payload: RunStatusUpdate,
@@ -494,7 +494,7 @@ def start_run(
     return _to_run_read(run)
 
 
-@router.post("/{run_id}/assistant/internal", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/{run_id}/assistant/internal", status_code=status.HTTP_204_NO_CONTENT, include_in_schema=False)
 def store_assistant_message_internal(
     run_id: UUID,
     payload: RunAssistantMessageWrite,
