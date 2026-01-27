@@ -162,6 +162,36 @@ curl -X POST http://localhost:8000/api/workspaces/$WORKSPACE_ID/files \
   -F "file=@path/to/file.txt"
 ```
 
+## Run + SSE Smoke Tests (Backend)
+
+1. Create a run and confirm it is queued:
+   ```bash
+   curl -X POST http://localhost:8000/api/runs \
+     -H "Authorization: Bearer $TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"workspace_id": "<workspace-id>", "message": "Status check"}'
+   ```
+2. Stream events (SSE) and confirm `text/event-stream`:
+   ```bash
+   curl -N -H "Authorization: Bearer $TOKEN" \
+     "http://localhost:8000/api/runs/<run-id>/events?after=1"
+   ```
+   Expected events include `status` (queued/completed), `text`, `log`, and `tool_event` as the runner emits them.
+3. One-off run (ephemeral workspace):
+   ```bash
+   curl -X POST http://localhost:8000/api/runs/one-off \
+     -H "Authorization: Bearer $TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"message": "Quick one-off"}'
+   ```
+4. One-off with file upload (multipart form):
+   ```bash
+   curl -X POST http://localhost:8000/api/runs/one-off/files \
+     -H "Authorization: Bearer $TOKEN" \
+     -F "message=Process the file" \
+     -F "files=@path/to/file.txt"
+   ```
+
 ## Success Criteria
 
 ✅ Users can register and login

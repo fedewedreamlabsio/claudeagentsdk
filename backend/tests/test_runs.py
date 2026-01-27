@@ -191,6 +191,68 @@ async def test_run_status_updates_and_events_stream():
         assert stream_resp.headers["content-type"].startswith("text/event-stream")
 
 
+async def test_one_off_run_creates_ephemeral_workspace():
+    async with build_client() as client:
+        headers = auth_headers("oneoff@example.com")
+
+        create_resp = await client.post(
+            "/api/runs/one-off",
+            json={"message": "Quick one-off"},
+            headers=headers,
+        )
+        assert create_resp.status_code == 201, create_resp.text
+        run = create_resp.json()
+        workspace_id = run["workspace_id"]
+
+        workspace_resp = await client.get(
+            f"/api/workspaces/{workspace_id}",
+            headers=headers,
+        )
+        assert workspace_resp.status_code == 200
+        workspace = workspace_resp.json()
+        assert workspace["is_ephemeral"] is True
+
+        list_resp = await client.get("/api/workspaces", headers=headers)
+        assert list_resp.status_code == 200
+        listed_ids = {item["id"] for item in list_resp.json()}
+        assert workspace_id not in listed_ids
+
+        list_with_ephemeral = await client.get(
+            "/api/workspaces",
+            params={"include_ephemeral": "true"},
+            headers=headers,
+        )
+        assert list_with_ephemeral.status_code == 200
+        listed_with_ephemeral = {item["id"] for item in list_with_ephemeral.json()}
+        assert workspace_id in listed_with_ephemeral
+
+
+async def test_one_off_run_with_files():
+    async with build_client() as client:
+        headers = auth_headers("oneoff-files@example.com")
+        files = [
+            ("files", ("hello.txt", b"hello world", "text/plain")),
+        ]
+        create_resp = await client.post(
+            "/api/runs/one-off/files",
+            data={"message": "Process the file"},
+            files=files,
+            headers=headers,
+        )
+        assert create_resp.status_code == 201, create_resp.text
+        run = create_resp.json()
+        workspace_id = run["workspace_id"]
+
+        files_resp = await client.get(
+            f"/api/workspaces/{workspace_id}/files",
+            headers=headers,
+        )
+        assert files_resp.status_code == 200
+        returned_files = files_resp.json()
+        assert returned_files
+        assert returned_files[0]["filename"] == "hello.txt"
+
+
 async def test_schedule_email_delivery(monkeypatch):
     async with build_client(override_runner_token=True) as client:
         headers = auth_headers("notify@example.com")
