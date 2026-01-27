@@ -1,7 +1,7 @@
 import asyncio
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import AsyncGenerator
 from uuid import UUID
@@ -38,10 +38,11 @@ from ..models import (
     WorkspaceSchedule,
     WorkspaceSession,
 )
-from ..schemas import RunAssistantMessageWrite, RunCreate, RunEventAppend, RunRead, RunStatusUpdate
+from ..schemas import RunAssistantMessageWrite, RunCreate, RunEventAppend, RunOneOffCreate, RunRead, RunStatusUpdate
 from ..run_dispatch import dispatch_run
 from ..run_factory import create_run_record
 from ..secrets import build_secret_env_key, load_user_secrets
+from ..workspace_ops import cleanup_expired_workspaces, create_workspace_record
 
 
 router = APIRouter(prefix="/api/runs", tags=["runs"])
@@ -204,6 +205,51 @@ def create_run(
         workspace_session_id=payload.workspace_session_id,
         schedule_id=None,
         session_title=f"Session in {workspace.name}",
+    )
+
+    background_tasks.add_task(dispatch_run, run.id)
+    return _to_run_read(run)
+
+
+@router.post("/one-off", response_model=RunRead, status_code=status.HTTP_201_CREATED)
+def create_one_off_run(
+    payload: RunOneOffCreate,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    message = payload.message.strip()
+    if not message:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Message is required")
+
+    cleanup_expired_workspaces(session)
+    settings = get_settings()
+
+    ttl_hours = payload.ttl_hours if payload.ttl_hours is not None else settings.ephemeral_ttl_hours
+    if ttl_hours <= 0:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ttl_hours must be positive")
+
+    workspace_name = (payload.workspace_name or "").strip()
+    if not workspace_name:
+        workspace_name = f"One-off {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')}"
+
+    workspace = create_workspace_record(
+        session,
+        owner_id=current_user.id,
+        name=workspace_name,
+        description=payload.workspace_description,
+        is_ephemeral=True,
+        ttl_hours=ttl_hours,
+    )
+
+    run, _ = create_run_record(
+        session,
+        workspace=workspace,
+        user_id=current_user.id,
+        message=message,
+        workspace_session_id=None,
+        schedule_id=None,
+        session_title=f"One-off: {workspace_name}",
     )
 
     background_tasks.add_task(dispatch_run, run.id)
@@ -456,6 +502,13 @@ def update_run_status(
             if payload.total_cost_usd is not None:
                 workspace_session.total_cost_usd = payload.total_cost_usd
             session.add(workspace_session)
+
+    if payload.status in terminal_statuses:
+        workspace = session.get(Workspace, run.workspace_id)
+        if workspace and workspace.is_ephemeral and workspace.expires_at is None:
+            ttl_hours = workspace.ephemeral_ttl_hours or get_settings().ephemeral_ttl_hours
+            workspace.expires_at = now + timedelta(hours=ttl_hours)
+            session.add(workspace)
 
     seq, _ = _allocate_event_seqs(session, run.id, 1)
     session.add(

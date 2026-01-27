@@ -25,17 +25,13 @@ from ..db import get_session, init_db
 from ..dependencies import get_current_user
 from ..internal_auth import require_runner_token
 from ..models import (
-    AgentRun,
     APIProvider,
-    Message,
-    RunEvent,
-    ToolEvent,
     User,
     Workspace,
     WorkspaceAPIKey,
     WorkspaceFile,
-    WorkspaceSession,
 )
+from ..workspace_ops import cleanup_expired_workspaces, create_workspace_record, delete_workspace_data
 from ..schemas import (
     CLICommandResponse,
     MarketplaceAddRequest,
@@ -283,27 +279,13 @@ def create_workspace(
     session: Session = Depends(get_session),
 ):
     """Create a new workspace with its own directory"""
-    settings = get_settings()
-    base_dir = Path(settings.workspace_root)
-
-    # Create workspace in database first to get ID
-    workspace = Workspace(
+    workspace = create_workspace_record(
+        session,
+        owner_id=current_user.id,
         name=payload.name,
         description=payload.description,
-        owner_id=current_user.id,
-        directory_path="",  # Set after creation
+        is_ephemeral=False,
     )
-    session.add(workspace)
-    session.flush()  # Get the ID without committing
-
-    # Create directory: /data/workspaces/{workspace_id}/
-    workspace_dir = base_dir / str(workspace.id)
-    workspace_dir.mkdir(parents=True, exist_ok=True)
-
-    # Update directory path
-    workspace.directory_path = str(workspace_dir)
-    session.commit()
-    session.refresh(workspace)
 
     return _to_workspace_read(workspace, session)
 
@@ -312,14 +294,19 @@ def create_workspace(
 def list_workspaces(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
+    include_ephemeral: bool = Query(False),
 ):
     """List user's workspaces"""
-    workspaces = (
-        session.query(Workspace)
-        .filter(Workspace.owner_id == current_user.id)
-        .order_by(Workspace.updated_at.desc())
-        .all()
-    )
+    cleanup_expired_workspaces(session)
+    query = session.query(Workspace).filter(Workspace.owner_id == current_user.id)
+    if not include_ephemeral:
+        query = query.filter(
+            or_(
+                Workspace.is_ephemeral.is_(False),
+                Workspace.is_ephemeral.is_(None),
+            )
+        )
+    workspaces = query.order_by(Workspace.updated_at.desc()).all()
     return [_to_workspace_read(w, session) for w in workspaces]
 
 
@@ -540,85 +527,22 @@ def delete_workspace(
     if not workspace or workspace.owner_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
 
-    session_ids = [
-        row[0]
-        for row in session.query(WorkspaceSession.id)
-        .filter(WorkspaceSession.workspace_id == workspace_id)
-        .all()
-    ]
-
-    run_query = session.query(AgentRun.id)
-    if session_ids:
-        run_query = run_query.filter(
-            or_(
-                AgentRun.workspace_id == workspace_id,
-                AgentRun.workspace_session_id.in_(session_ids),
-            )
-        )
-    else:
-        run_query = run_query.filter(AgentRun.workspace_id == workspace_id)
-
-    run_ids = [row[0] for row in run_query.all()]
-
     try:
-        if run_ids:
-            session.query(RunEvent).filter(RunEvent.run_id.in_(run_ids)).delete(
-                synchronize_session=False
-            )
-            session.query(AgentRun).filter(AgentRun.id.in_(run_ids)).delete(
-                synchronize_session=False
-            )
-
-        if session_ids:
-            session.query(ToolEvent).filter(ToolEvent.session_id.in_(session_ids)).delete(
-                synchronize_session=False
-            )
-            session.query(Message).filter(Message.session_id.in_(session_ids)).delete(
-                synchronize_session=False
-            )
-            session.query(WorkspaceSession).filter(
-                WorkspaceSession.id.in_(session_ids)
-            ).delete(synchronize_session=False)
-
-        session.query(WorkspaceFile).filter(WorkspaceFile.workspace_id == workspace_id).delete(
-            synchronize_session=False
-        )
-    except Exception as exc:
-        session.rollback()
-        logger.exception("Failed to delete workspace data for %s", workspace_id)
+        delete_workspace_data(session, workspace)
+    except RuntimeError as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to delete workspace data",
         ) from exc
 
-    # Delete directory and all files
-    if workspace.directory_path:
-        workspace_dir = Path(workspace.directory_path)
-        settings = get_settings()
-        base_dir = Path(settings.workspace_root).resolve()
-        try:
-            resolved_dir = workspace_dir.resolve()
-            resolved_dir.relative_to(base_dir)
-        except Exception as exc:
-            logger.warning(
-                "Skipping workspace directory cleanup for %s: %s",
-                workspace_id,
-                exc,
-            )
-        else:
-            if resolved_dir.exists():
-                try:
-                    shutil.rmtree(resolved_dir)
-                except Exception as exc:
-                    logger.warning(
-                        "Failed to remove workspace directory %s: %s",
-                        resolved_dir,
-                        exc,
-                    )
 
-    # Delete from database (cascade deletes files)
-    session.delete(workspace)
-    session.commit()
+@router.post("/cleanup/internal", include_in_schema=False)
+def cleanup_ephemeral_workspaces_internal(
+    _: str = Depends(require_runner_token),
+    session: Session = Depends(get_session),
+):
+    deleted = cleanup_expired_workspaces(session)
+    return {"deleted": deleted}
 
 
 @router.post("/{workspace_id}/files", response_model=WorkspaceFileRead, status_code=status.HTTP_201_CREATED)
@@ -1173,6 +1097,9 @@ def _to_workspace_read(workspace: Workspace, session: Session) -> WorkspaceRead:
         owner_id=workspace.owner_id,
         created_at=workspace.created_at,
         updated_at=workspace.updated_at,
+        is_ephemeral=workspace.is_ephemeral,
+        expires_at=workspace.expires_at,
+        ephemeral_ttl_hours=workspace.ephemeral_ttl_hours,
         file_count=file_count,
     )
 

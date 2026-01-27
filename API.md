@@ -35,7 +35,7 @@ Current API paths are rooted at `/api`. A `/api/v1` prefix is planned when the c
 - `DELETE /api/auth/api-key`
 
 ### Workspaces
-- `GET /api/workspaces`
+- `GET /api/workspaces` (optional `include_ephemeral=true`)
 - `POST /api/workspaces`
 - `GET /api/workspaces/{workspace_id}`
 - `PATCH /api/workspaces/{workspace_id}`
@@ -53,9 +53,15 @@ Current API paths are rooted at `/api`. A `/api/v1` prefix is planned when the c
 
 ### Runs
 - `POST /api/runs`
+- `POST /api/runs/one-off`
 - `GET /api/runs/{run_id}`
 - `GET /api/runs/{run_id}/events` (SSE stream)
 - `POST /api/runs/{run_id}/start`
+
+### One-off Runs
+One-off runs create ephemeral workspaces that are hidden from default workspace listings.
+- TTL defaults to `EPHEMERAL_TTL_HOURS` and can be overridden per request.
+- Expiration is set on run completion; cleanup is performed via internal maintenance.
 
 ### Secrets
 - `GET /api/secrets`
@@ -83,6 +89,7 @@ They are excluded from the OpenAPI schema.
 ### Workspaces (internal)
 - `GET /api/workspaces/{workspace_id}/snapshot/internal`
 - `POST /api/workspaces/{workspace_id}/snapshot/internal`
+- `POST /api/workspaces/cleanup/internal`
 
 ### Schedules (internal)
 - `POST /api/schedules/dispatch`

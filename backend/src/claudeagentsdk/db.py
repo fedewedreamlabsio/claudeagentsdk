@@ -31,6 +31,7 @@ def init_db() -> None:
     _ensure_agent_runs_last_event_seq_column()
     _ensure_agent_runs_schedule_id_column()
     _ensure_workspace_prompt_columns()
+    _ensure_workspace_ephemeral_columns()
 
 
 def _ensure_agent_runs_sandbox_id_column() -> None:
@@ -237,6 +238,34 @@ def _ensure_workspace_prompt_columns() -> None:
         if "thinking_budget" not in columns:
             connection.execute(
                 text("ALTER TABLE workspaces ADD COLUMN thinking_budget INTEGER")
+            )
+
+
+def _ensure_workspace_ephemeral_columns() -> None:
+    inspector = inspect(engine)
+
+    try:
+        columns = {column["name"] for column in inspector.get_columns("workspaces")}
+    except Exception:  # pragma: no cover
+        return
+
+    bool_type = "BOOLEAN"
+    timestamp_type = "TIMESTAMP"
+    if engine.dialect.name in {"postgresql", "postgres"}:
+        timestamp_type = "TIMESTAMPTZ"
+
+    with engine.begin() as connection:
+        if "is_ephemeral" not in columns:
+            connection.execute(
+                text(f"ALTER TABLE workspaces ADD COLUMN is_ephemeral {bool_type} DEFAULT FALSE")
+            )
+        if "expires_at" not in columns:
+            connection.execute(
+                text(f"ALTER TABLE workspaces ADD COLUMN expires_at {timestamp_type}")
+            )
+        if "ephemeral_ttl_hours" not in columns:
+            connection.execute(
+                text("ALTER TABLE workspaces ADD COLUMN ephemeral_ttl_hours INTEGER")
             )
 
 

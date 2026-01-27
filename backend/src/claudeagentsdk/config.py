@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     snapshot_max_mb: int = Field(default=50, alias="SNAPSHOT_MAX_MB")
     snapshot_exclude_dirs_raw: str | None = Field(default=None, alias="SNAPSHOT_EXCLUDE_DIRS")
     extra_cors_origins_raw: str | None = Field(default=None, alias="EXTRA_CORS_ORIGINS")
+    ephemeral_ttl_hours: int = Field(default=24, alias="EPHEMERAL_TTL_HOURS")
     permitted_static_extensions: List[str] = Field(
         default=[
             ".py",
@@ -82,6 +83,13 @@ class Settings(BaseSettings):
     def _ensure_snapshot_max_mb(cls, value: int) -> int:
         if value <= 0:
             raise ValueError("SNAPSHOT_MAX_MB must be positive")
+        return value
+
+    @field_validator("ephemeral_ttl_hours")
+    @classmethod
+    def _ensure_ephemeral_ttl_hours(cls, value: int) -> int:
+        if value <= 0:
+            raise ValueError("EPHEMERAL_TTL_HOURS must be positive")
         return value
 
     @property

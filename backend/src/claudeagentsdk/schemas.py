@@ -63,6 +63,9 @@ class WorkspaceRead(BaseModel):
     owner_id: UUID
     created_at: datetime
     updated_at: datetime
+    is_ephemeral: bool = False
+    expires_at: Optional[datetime] = None
+    ephemeral_ttl_hours: Optional[int] = None
     file_count: int = 0  # Computed field
 
 
@@ -225,6 +228,13 @@ class RunCreate(BaseModel):
     workspace_id: UUID
     workspace_session_id: Optional[UUID] = None
     message: str
+
+
+class RunOneOffCreate(BaseModel):
+    message: str
+    ttl_hours: Optional[int] = None
+    workspace_name: Optional[str] = None
+    workspace_description: Optional[str] = None
 
 
 class RunRead(BaseModel):
