@@ -192,6 +192,7 @@ async def test_resolve_workspace_api_key_returns_env_when_present():
             workspace = session.get(Workspace, workspace_id)
             env, message = _resolve_workspace_api_key(session, workspace)
             assert message is None
-            assert env == {"ANTHROPIC_API_KEY": "sk-ant-placeholder-USER"}
-
+            assert env["ANTHROPIC_API_KEY"] == "sk-ant-placeholder-USER"
+            assert env["ANTHROPIC_AUTH_TOKEN"] == ""
+            assert env["ANTHROPIC_BASE_URL"] == ""
 

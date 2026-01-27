@@ -259,12 +259,12 @@ def create_one_off_run(
 
 @router.post("/one-off/files", response_model=RunRead, status_code=status.HTTP_201_CREATED)
 async def create_one_off_run_with_files(
+    background_tasks: BackgroundTasks,
     message: str = Form(...),
     files: list[UploadFile] = File(...),
     ttl_hours: int | None = Form(None),
     workspace_name: str | None = Form(None),
     workspace_description: str | None = Form(None),
-    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):

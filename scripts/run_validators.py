@@ -51,19 +51,16 @@ def main() -> None:
         use_shell=use_shell,
     )
 
-    runner_cmd: list[str] | str
-    use_shell = False
-    if is_windows:
-        runner_cmd = "node --test runner/tests"
-        use_shell = True
-    else:
-        runner_cmd = ["node", "--test", "runner/tests"]
+    runner_tests_dir = ROOT / "runner" / "tests"
+    runner_tests = sorted(str(path) for path in runner_tests_dir.glob("*.test.js"))
+    if not runner_tests:
+        raise SystemExit("No runner tests found under runner/tests")
 
     run_command(
         "Runner tests (node --test)",
-        runner_cmd,
+        ["node", "--test", *runner_tests],
         ROOT,
-        use_shell=use_shell,
+        use_shell=False,
     )
 
 

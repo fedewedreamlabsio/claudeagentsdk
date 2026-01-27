@@ -1,15 +1,16 @@
 import os
 import shutil
+from pathlib import Path
 from contextlib import asynccontextmanager
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 CLI_PATH = os.environ.get("CLAUDE_CLI_PATH") or shutil.which("claude")
-if not CLI_PATH:
-    pytest.fail(
+if not CLI_PATH or (not Path(CLI_PATH).exists() and not shutil.which(CLI_PATH)):
+    pytest.skip(
         "Claude CLI not found. Install Claude Code and set CLAUDE_CLI_PATH or ensure `claude` is on PATH.",
-        pytrace=False,
+        allow_module_level=True,
     )
 
 os.environ.setdefault("DATABASE_URL", "sqlite:///./test_app.db")
