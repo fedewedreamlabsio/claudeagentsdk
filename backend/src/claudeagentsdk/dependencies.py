@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from .clerk import verify_clerk_token
 from .db import get_session
+from .internal_auth import verify_admin_token
 from .models import User
 
 
@@ -44,3 +45,16 @@ def get_current_user(
     session.commit()
     session.refresh(user)
     return user
+
+
+def get_current_user_or_admin(
+    authorization: Optional[str] = Header(default=None, alias="Authorization"),
+    admin_token: Optional[str] = Depends(verify_admin_token),
+    session: Session = Depends(get_session),
+) -> User:
+    if admin_token:
+        user = session.query(User).first()
+        if not user:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No user found")
+        return user
+    return get_current_user(authorization=authorization, session=session)

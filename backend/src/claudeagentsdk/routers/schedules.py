@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ..db import get_session
-from ..dependencies import get_current_user
+from ..dependencies import get_current_user_or_admin
 from ..internal_auth import require_runner_token
 from ..models import Workspace, WorkspaceSchedule, WorkspaceSession
 from ..run_dispatch import dispatch_run
@@ -125,7 +125,7 @@ def _to_schedule_read(schedule: WorkspaceSchedule) -> WorkspaceScheduleRead:
 @router.get("/workspaces/{workspace_id}/schedules", response_model=List[WorkspaceScheduleRead])
 def list_schedules(
     workspace_id: UUID,
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_user_or_admin),
     session: Session = Depends(get_session),
 ):
     workspace = session.get(Workspace, workspace_id)
@@ -148,7 +148,7 @@ def list_schedules(
 def create_schedule(
     workspace_id: UUID,
     payload: WorkspaceScheduleCreate,
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_user_or_admin),
     session: Session = Depends(get_session),
 ):
     workspace = session.get(Workspace, workspace_id)
@@ -197,7 +197,7 @@ def create_schedule(
 def update_schedule(
     schedule_id: UUID,
     payload: WorkspaceScheduleUpdate,
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_user_or_admin),
     session: Session = Depends(get_session),
 ):
     schedule = session.get(WorkspaceSchedule, schedule_id)
@@ -254,7 +254,7 @@ def update_schedule(
 @router.delete("/schedules/{schedule_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_schedule(
     schedule_id: UUID,
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_user_or_admin),
     session: Session = Depends(get_session),
 ):
     schedule = session.get(WorkspaceSchedule, schedule_id)
@@ -269,7 +269,7 @@ def delete_schedule(
 def run_schedule_now(
     schedule_id: UUID,
     background_tasks: BackgroundTasks,
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_user_or_admin),
     session: Session = Depends(get_session),
 ):
     schedule = session.get(WorkspaceSchedule, schedule_id)
