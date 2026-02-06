@@ -10,7 +10,8 @@ packages = [{include = "claudeagentsdk", from = "src"}]
 python = "^3.10"
 fastapi = "^0.109.0"
 uvicorn = {extras = ["standard"], version = "^0.27.0"}
-claude-agent-sdk = "^0.1.0"
+claude-agent-sdk = "==0.1.5"
+mcp = "==1.12.4"
 websockets = "^12.0"
 python-dotenv = "^1.0.0"
 sqlmodel = "^0.0.14"
