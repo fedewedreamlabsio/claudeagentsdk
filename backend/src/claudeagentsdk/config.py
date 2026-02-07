@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     require_byok: bool = Field(default=True, alias="BYOK_REQUIRED")
     fernet_key: str = Field(..., alias="FERNET_KEY")
     runner_token: str | None = Field(default=None, alias="RUNNER_TOKEN")
-    admin_token: str | None = Field(default=None, alias="ADMIN_TOKEN")
+    admin_token: str | None = Field(default=None, alias="CLAUDEAGENTSDK_ADMIN_TOKEN")
     runner_invoke_token: str | None = Field(default=None, alias="RUNNER_INVOKE_TOKEN")
     runner_dispatch_url: str | None = Field(default=None, alias="RUNNER_DISPATCH_URL")
     resend_api_key: str | None = Field(default=None, alias="RESEND_API_KEY")
