@@ -22,7 +22,7 @@ from ..cli import run_claude_cli
 from ..config import get_settings
 from ..crypto import encrypt_secret
 from ..db import get_session, init_db
-from ..dependencies import get_current_user
+from ..dependencies import get_current_user, get_current_user_or_admin
 from ..internal_auth import require_runner_token
 from ..models import (
     AgentRun,
@@ -310,7 +310,7 @@ def create_workspace(
 
 @router.get("/", response_model=List[WorkspaceRead])
 def list_workspaces(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user_or_admin),
     session: Session = Depends(get_session),
 ):
     """List user's workspaces"""
