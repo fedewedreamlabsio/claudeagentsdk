@@ -55,6 +55,50 @@ def _compute_next_run(cron_expr: str, tz_name: str, base_time: datetime | None =
     return next_local.astimezone(timezone.utc)
 
 
+def _is_fixed_numeric(token: str, minimum: int, maximum: int) -> bool:
+    if not token.isdigit():
+        return False
+    value = int(token)
+    return minimum <= value <= maximum
+
+
+def _infer_run_once_from_cron(cron_expr: str) -> bool:
+    parts = cron_expr.split()
+    if len(parts) != 5:
+        return False
+
+    minute, hour, day, month, weekday = parts
+    return (
+        _is_fixed_numeric(minute, 0, 59)
+        and _is_fixed_numeric(hour, 0, 23)
+        and _is_fixed_numeric(day, 1, 31)
+        and _is_fixed_numeric(month, 1, 12)
+        and weekday in {"*", "?"}
+    )
+
+
+def _normalize_schedule_metadata(metadata: object | None, cron_expr: str) -> dict | None:
+    if metadata is None:
+        normalized: dict = {}
+    elif isinstance(metadata, dict):
+        normalized = dict(metadata)
+    else:
+        return None
+
+    if "run_once" not in normalized and _infer_run_once_from_cron(cron_expr):
+        normalized["run_once"] = True
+
+    return normalized or None
+
+
+def _schedule_runs_once(schedule: WorkspaceSchedule) -> bool:
+    metadata = schedule.metadata_json if isinstance(schedule.metadata_json, dict) else {}
+    run_once = metadata.get("run_once")
+    if run_once is None:
+        return _infer_run_once_from_cron(schedule.cron)
+    return bool(run_once)
+
+
 def _normalize_output_file(value: object | None) -> str | None:
     if not value:
         return None
@@ -115,6 +159,7 @@ def _to_schedule_read(schedule: WorkspaceSchedule) -> WorkspaceScheduleRead:
         last_status=schedule.last_status,
         model_override=schedule.model_override,
         thinking_budget_override=schedule.thinking_budget_override,
+        run_once=_schedule_runs_once(schedule),
         workspace_session_id=schedule.workspace_session_id,
         metadata=schedule.metadata_json,
         created_at=schedule.created_at,
@@ -165,6 +210,8 @@ def create_schedule(
     timezone_name = (payload.timezone or "UTC").strip()
     if not timezone_name:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Timezone is required")
+
+    metadata_json = _normalize_schedule_metadata(payload.metadata, cron_expr)
     next_run = _compute_next_run(cron_expr, timezone_name)
     enabled = payload.enabled if payload.enabled is not None else True
     if not enabled:
@@ -185,7 +232,7 @@ def create_schedule(
         model_override=payload.model_override,
         thinking_budget_override=payload.thinking_budget_override,
         workspace_session_id=payload.workspace_session_id,
-        metadata_json=payload.metadata,
+        metadata_json=metadata_json,
     )
     session.add(schedule)
     session.commit()
@@ -229,7 +276,7 @@ def update_schedule(
     if "thinking_budget_override" in fields:
         schedule.thinking_budget_override = payload.thinking_budget_override
     if "metadata" in fields:
-        schedule.metadata_json = payload.metadata
+        schedule.metadata_json = payload.metadata if isinstance(payload.metadata, dict) else None
     if "workspace_session_id" in fields:
         if payload.workspace_session_id:
             _resolve_workspace_session(
@@ -239,6 +286,8 @@ def update_schedule(
                 payload.workspace_session_id,
             )
         schedule.workspace_session_id = payload.workspace_session_id
+
+    schedule.metadata_json = _normalize_schedule_metadata(schedule.metadata_json, schedule.cron)
 
     if schedule.enabled:
         schedule.next_run_at = _compute_next_run(schedule.cron, schedule.timezone)
@@ -295,7 +344,10 @@ def run_schedule_now(
 
     schedule.last_run_at = _utc_now()
     schedule.last_status = run.status
-    if schedule.enabled:
+    if _schedule_runs_once(schedule):
+        schedule.enabled = False
+        schedule.next_run_at = None
+    elif schedule.enabled:
         schedule.next_run_at = _compute_next_run(schedule.cron, schedule.timezone)
     session.add(schedule)
     session.commit()
@@ -343,7 +395,11 @@ def dispatch_due_schedules(
         except HTTPException as exc:
             schedule.last_run_at = now
             schedule.last_status = f"error:{exc.detail}"
-            schedule.next_run_at = _compute_next_run(schedule.cron, schedule.timezone, now)
+            if _schedule_runs_once(schedule):
+                schedule.enabled = False
+                schedule.next_run_at = None
+            else:
+                schedule.next_run_at = _compute_next_run(schedule.cron, schedule.timezone, now)
             session.add(schedule)
             session.commit()
             continue
@@ -353,7 +409,11 @@ def dispatch_due_schedules(
 
         schedule.last_run_at = now
         schedule.last_status = run.status
-        schedule.next_run_at = _compute_next_run(schedule.cron, schedule.timezone, now)
+        if _schedule_runs_once(schedule):
+            schedule.enabled = False
+            schedule.next_run_at = None
+        else:
+            schedule.next_run_at = _compute_next_run(schedule.cron, schedule.timezone, now)
         session.add(schedule)
         session.commit()
 

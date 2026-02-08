@@ -1173,6 +1173,9 @@ def _to_workspace_read(workspace: Workspace, session: Session) -> WorkspaceRead:
         owner_id=workspace.owner_id,
         created_at=workspace.created_at,
         updated_at=workspace.updated_at,
+        is_ephemeral=workspace.is_ephemeral,
+        expires_at=workspace.expires_at,
+        ephemeral_ttl_hours=workspace.ephemeral_ttl_hours,
         file_count=file_count,
     )
 

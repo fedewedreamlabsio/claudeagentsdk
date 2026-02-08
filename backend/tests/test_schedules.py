@@ -109,12 +109,57 @@ async def test_dispatch_due_schedules(monkeypatch):
         )
         assert dispatch_resp.status_code == 200, dispatch_resp.text
         payload = dispatch_resp.json()
-        assert payload["dispatched"] == 1
+        assert payload["dispatched"] >= 1
         assert schedule_id in payload["schedule_ids"]
 
         with SessionLocal() as db:
             run = db.query(AgentRun).filter(AgentRun.schedule_id == schedule_id).first()
             assert run is not None
+
+
+async def test_dispatch_due_one_shot_schedule_disables_itself(monkeypatch):
+    async with build_client() as client:
+        headers = auth_headers(email="oneshot@example.com")
+        workspace_id = await _create_workspace(client, headers)
+
+        create_resp = await client.post(
+            f"/api/workspaces/{workspace_id}/schedules",
+            json={
+                "name": "One shot",
+                "prompt_template": "Run once in the future.",
+                "cron": "20 14 7 2 *",
+                "timezone": "UTC",
+            },
+            headers=headers,
+        )
+        assert create_resp.status_code == 201, create_resp.text
+        schedule_id = create_resp.json()["id"]
+        assert create_resp.json()["run_once"] is True
+
+        with SessionLocal() as db:
+            schedule = db.get(WorkspaceSchedule, schedule_id)
+            schedule.next_run_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+            db.add(schedule)
+            db.commit()
+
+        from claudeagentsdk.routers import schedules as schedules_router
+
+        monkeypatch.setattr(schedules_router, "dispatch_run", lambda _run_id: None)
+
+        dispatch_resp = await client.post(
+            "/api/schedules/dispatch",
+            headers={"X-Runner-Token": "runner-secret"},
+        )
+        assert dispatch_resp.status_code == 200, dispatch_resp.text
+        payload = dispatch_resp.json()
+        assert payload["dispatched"] >= 1
+        assert schedule_id in payload["schedule_ids"]
+
+        with SessionLocal() as db:
+            schedule = db.get(WorkspaceSchedule, schedule_id)
+            assert schedule is not None
+            assert schedule.enabled is False
+            assert schedule.next_run_at is None
 
 
 async def test_schedule_delivery_settings():

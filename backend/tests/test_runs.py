@@ -257,6 +257,49 @@ async def test_schedule_email_delivery(monkeypatch):
         assert "Daily report content." in payload["text"]
 
 
+async def test_schedule_status_updates_after_run_terminal_state():
+    async with build_client(override_runner_token=True) as client:
+        headers = auth_headers("schedule-status@example.com")
+        workspace_id = await _create_workspace(client, headers, name="Schedule Status Workspace")
+
+        schedule_resp = await client.post(
+            f"/api/workspaces/{workspace_id}/schedules",
+            json={
+                "name": "Status Sync",
+                "prompt_template": "Check status sync.",
+                "cron": "0 9 * * *",
+                "timezone": "UTC",
+            },
+            headers=headers,
+        )
+        assert schedule_resp.status_code == 201, schedule_resp.text
+        schedule_id = schedule_resp.json()["id"]
+
+        with SessionLocal() as db:
+            schedule = db.get(WorkspaceSchedule, schedule_id)
+            run, _ = create_run_record(
+                session=db,
+                workspace=schedule.workspace,
+                user_id=schedule.user_id,
+                message="Scheduled status test",
+                schedule_id=schedule.id,
+                session_title=f"Schedule: {schedule.name}",
+            )
+            run_id = run.id
+
+        status_resp = await client.post(
+            f"/api/runs/{run_id}/status",
+            json={"status": "error", "error_message": "forced failure"},
+        )
+        assert status_resp.status_code == 200, status_resp.text
+
+        with SessionLocal() as db:
+            schedule = db.get(WorkspaceSchedule, schedule_id)
+            assert schedule is not None
+            assert str(schedule.last_status) == "error"
+            assert schedule.last_run_at is not None
+
+
 async def test_sandbox_reuse_across_workspace_sessions():
     async with build_client() as client:
         headers = auth_headers("reuse@example.com")

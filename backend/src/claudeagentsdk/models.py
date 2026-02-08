@@ -77,6 +77,9 @@ class Workspace(TimestampMixin, table=True):
     system_prompt_custom: Optional[str] = Field(default=None)
     model: Optional[str] = Field(default=None, max_length=100)
     thinking_budget: Optional[int] = Field(default=None)
+    is_ephemeral: bool = Field(default=False)
+    expires_at: Optional[datetime] = Field(default=None)
+    ephemeral_ttl_hours: Optional[int] = Field(default=None)
 
     owner: Optional[User] = Relationship(back_populates="workspaces")
     files: List["WorkspaceFile"] = Relationship(back_populates="workspace", sa_relationship_kwargs={"cascade": "all, delete-orphan"})

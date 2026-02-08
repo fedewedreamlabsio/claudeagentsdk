@@ -449,6 +449,14 @@ def update_run_status(
     if payload.status in terminal_statuses and not was_finished:
         email_payload = _build_schedule_email_payload(session, run, status_value)
 
+    if run.schedule_id:
+        schedule = session.get(WorkspaceSchedule, run.schedule_id)
+        if schedule:
+            schedule.last_status = status_value
+            if payload.status in terminal_statuses:
+                schedule.last_run_at = run.finished_at or now
+            session.add(schedule)
+
     if run.workspace_session_id:
         workspace_session = session.get(WorkspaceSession, run.workspace_session_id)
         if workspace_session:
