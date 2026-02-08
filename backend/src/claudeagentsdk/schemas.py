@@ -63,6 +63,9 @@ class WorkspaceRead(BaseModel):
     owner_id: UUID
     created_at: datetime
     updated_at: datetime
+    is_ephemeral: bool = False
+    expires_at: Optional[datetime] = None
+    ephemeral_ttl_hours: Optional[int] = None
     file_count: int = 0  # Computed field
 
 
@@ -120,6 +123,7 @@ class WorkspaceScheduleRead(BaseModel):
     last_status: Optional[str] = None
     model_override: Optional[str] = None
     thinking_budget_override: Optional[int] = None
+    run_once: bool = False
     workspace_session_id: Optional[UUID] = None
     metadata: Optional[dict] = None
     created_at: datetime
