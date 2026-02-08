@@ -465,8 +465,6 @@ const WorkspacePageNew = () => {
                       workspaceId={workspaceId}
                       isFocused={workspaceId === focusedWorkspaceId}
                       onFocus={handleFocusWorkspace}
-                      userHasKey={Boolean(workspaceApiKey)}
-                      userKeyStatusReady={!loadingWorkspaceApiKey}
                       onMetricsChange={handleTileMetrics}
                     />
                   ))}

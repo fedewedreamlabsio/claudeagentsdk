@@ -27,8 +27,6 @@ const WorkspaceTile = ({
   workspaceId,
   isFocused,
   onFocus,
-  userHasKey,
-  userKeyStatusReady,
   onMetricsChange,
 }) => {
   const [activeView, setActiveView] = useState('chat');
@@ -51,8 +49,19 @@ const WorkspaceTile = ({
     enabled: Boolean(workspaceId),
   });
 
+  const { data: workspaceApiKey, isLoading: loadingWorkspaceApiKey } = useQuery({
+    queryKey: ['workspace-api-key', workspaceId],
+    queryFn: async () => {
+      const { data } = await api.getWorkspaceApiKey(workspaceId);
+      return data;
+    },
+    enabled: Boolean(workspaceId),
+  });
+
   const resumeSessionId = sessionsError ? null : pickLatestSessionId(sessions);
   const canConnectSession = Boolean(workspaceId) && (!loadingSessions || sessionsError);
+  const userHasKey = Boolean(workspaceApiKey);
+  const userKeyStatusReady = !loadingWorkspaceApiKey;
 
   const {
     messages,
