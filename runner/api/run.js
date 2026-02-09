@@ -198,6 +198,47 @@ const WORKSPACE_DIR = '/vercel/sandbox/workspace';
 const TRIMMED_PROMPT = PROMPT.trim();
 const SLASH_COMMAND = TRIMMED_PROMPT.startsWith('/') ? TRIMMED_PROMPT.split(/\s+/)[0] : null;
 const IS_SLASH_COMMAND = Boolean(SLASH_COMMAND);
+const WORKSPACE_ID_LOWER = String(WORKSPACE_ID || '').toLowerCase();
+const SCHEDULE_ENDPOINT_PATTERN = /\/api\/workspaces\/([0-9a-fA-F-]{36})\/schedules(?:[/?#]|$)/g;
+
+function findMismatchedScheduleWorkspaceId(toolName, toolInput) {
+  if (toolName !== 'Bash') return null;
+  const command = toolInput && typeof toolInput.command === 'string' ? toolInput.command : '';
+  if (!command) return null;
+
+  SCHEDULE_ENDPOINT_PATTERN.lastIndex = 0;
+  let match = null;
+  while ((match = SCHEDULE_ENDPOINT_PATTERN.exec(command)) !== null) {
+    const candidate = String(match[1] || '').toLowerCase();
+    if (!candidate || !WORKSPACE_ID_LOWER) continue;
+    if (candidate !== WORKSPACE_ID_LOWER) {
+      return String(match[1] || '');
+    }
+  }
+  return null;
+}
+
+function buildWorkspaceMismatchMessage(foundWorkspaceId) {
+  return (
+    'Blocked tool call: schedule endpoint workspace ID ' + foundWorkspaceId
+    + ' does not match this run workspace ID ' + WORKSPACE_ID + '. '
+    + 'Use $CLAUDEAGENTSDK_SCHEDULES_URL or $CLAUDEAGENTSDK_WORKSPACE_ID.'
+  );
+}
+
+function buildBlockedPreToolResponse(reason) {
+  return {
+    continue: false,
+    decision: 'block',
+    reason,
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+      permissionDecisionReason: reason,
+      additionalContext: 'Use workspace-scoped scheduling env vars to avoid cross-workspace writes.',
+    },
+  };
+}
 
 async function fetchJson(url, options) {
   const resp = await fetchWithRetry(url, options);
@@ -529,6 +570,9 @@ async function main() {
     SYSTEM_PROMPT_CUSTOM,
     ...envVars
   } = env || {};
+  envVars.CLAUDEAGENTSDK_WORKSPACE_ID = envVars.CLAUDEAGENTSDK_WORKSPACE_ID || WORKSPACE_ID;
+  envVars.CLAUDEAGENTSDK_BACKEND_URL = envVars.CLAUDEAGENTSDK_BACKEND_URL || BACKEND_URL;
+  envVars.CLAUDEAGENTSDK_SCHEDULES_URL = envVars.CLAUDEAGENTSDK_SCHEDULES_URL || (BACKEND_URL + '/api/workspaces/' + WORKSPACE_ID + '/schedules');
 
   let mcpSecrets = {};
   if (env.MCP_SECRETS_JSON) {
@@ -639,6 +683,30 @@ async function main() {
         PreToolUse: [{
           hooks: [async (input, toolUseID) => {
             const eventId = toolUseID || ('tool-' + Date.now());
+            const mismatchedWorkspaceId = findMismatchedScheduleWorkspaceId(input?.tool_name, input?.tool_input);
+            if (mismatchedWorkspaceId) {
+              const reason = buildWorkspaceMismatchMessage(mismatchedWorkspaceId);
+              await postEvents([
+                {
+                  type: 'tool_event',
+                  payload: {
+                    event_id: eventId,
+                    tool_name: input.tool_name,
+                    tool_input: input.tool_input,
+                    error: reason,
+                    status: 'error',
+                  },
+                },
+                {
+                  type: 'system',
+                  payload: {
+                    subtype: 'workspace_guard',
+                    content: reason,
+                  },
+                },
+              ]);
+              return buildBlockedPreToolResponse(reason);
+            }
             await postEvents([{ type: 'tool_event', payload: { event_id: eventId, tool_name: input.tool_name, tool_input: input.tool_input, status: 'running' } }]);
             return { continue: true };
           }]
