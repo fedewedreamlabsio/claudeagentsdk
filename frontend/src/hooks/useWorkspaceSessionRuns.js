@@ -446,7 +446,7 @@ export const useWorkspaceSession = (options) => {
   }, []);
 
   const persistActiveRunState = useCallback((overrides = {}) => {
-    const workspaceKey = workspaceIdRef.current;
+    const workspaceKey = activeRunRef.current?.workspaceId || workspaceIdRef.current;
     if (!workspaceKey || !activeRunRef.current) return;
     const next = {
       ...activeRunRef.current,
@@ -459,7 +459,7 @@ export const useWorkspaceSession = (options) => {
   }, []);
 
   const clearActiveRunState = useCallback(() => {
-    const workspaceKey = workspaceIdRef.current;
+    const workspaceKey = activeRunRef.current?.workspaceId || workspaceIdRef.current;
     activeRunRef.current = null;
     lastEventSeqRef.current = 0;
     lastStatusRef.current = null;
@@ -1008,7 +1008,10 @@ export const useWorkspaceSession = (options) => {
         }
 
         // Run is actually still running - now set processing and resume
-        activeRunRef.current = stored;
+        activeRunRef.current = {
+          ...stored,
+          workspaceId: stored.workspaceId || currentWorkspaceId,
+        };
         lastEventSeqRef.current = Number(stored.lastSeq) || 0;
         setIsProcessing(true);
         setConnectionStatus('streaming');
@@ -1163,6 +1166,8 @@ export const useWorkspaceSession = (options) => {
   const sendMessage = (content) => {
     const trimmed = content.trim();
     if (!trimmed) return false;
+    const workspaceIdForRun = workspaceId;
+    if (!workspaceIdForRun) return false;
     const command = trimmed.split(/\s+/)[0];
     const isClearCommand = command === '/clear';
 
@@ -1183,7 +1188,7 @@ export const useWorkspaceSession = (options) => {
       setHasMoreMessages(false);
       setMessageLimit(initialMessageLimit);
       messageLimitRef.current = initialMessageLimit;
-      clearPersistedSessionId(workspaceIdRef.current);
+      clearPersistedSessionId(workspaceIdForRun);
       resumeSessionIdRef.current = null;
       setCurrentSessionId(null);
       clearActiveRunState();
@@ -1218,19 +1223,20 @@ export const useWorkspaceSession = (options) => {
           : (currentSessionId || resumeSessionIdRef.current || undefined);
 
         const { data: run } = await api.createRun({
-          workspace_id: workspaceIdRef.current,
+          workspace_id: workspaceIdForRun,
           workspace_session_id: sessionIdForRun,
           message: trimmed,
         });
 
-        if (run.workspace_session_id && workspaceIdRef.current) {
+        if (run.workspace_session_id) {
           resumeSessionIdRef.current = run.workspace_session_id;
-          persistSessionId(workspaceIdRef.current, run.workspace_session_id);
+          persistSessionId(workspaceIdForRun, run.workspace_session_id);
           setCurrentSessionId(run.workspace_session_id);
         }
 
         activeRunRef.current = {
           runId: run.id,
+          workspaceId: workspaceIdForRun,
           sessionId: run.workspace_session_id || sessionIdForRun || null,
           lastSeq: 0,
         };
