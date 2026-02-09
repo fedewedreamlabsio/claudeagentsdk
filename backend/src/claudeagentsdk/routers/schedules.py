@@ -11,10 +11,11 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, s
 from sqlalchemy.orm import Session
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from ..config import get_settings
 from ..db import get_session
 from ..dependencies import get_current_user_or_admin
 from ..internal_auth import require_runner_token
-from ..models import Workspace, WorkspaceSchedule, WorkspaceSession
+from ..models import Workspace, WorkspaceAPIKey, WorkspaceSchedule, WorkspaceSession
 from ..run_dispatch import dispatch_run
 from ..run_factory import create_run_record
 from ..schemas import (
@@ -97,6 +98,39 @@ def _schedule_runs_once(schedule: WorkspaceSchedule) -> bool:
     if run_once is None:
         return _infer_run_once_from_cron(schedule.cron)
     return bool(run_once)
+
+
+def _record_schedule_failure(
+    session: Session,
+    schedule: WorkspaceSchedule,
+    *,
+    detail: object,
+    now: datetime,
+) -> None:
+    detail_text = str(detail).strip() or "Schedule dispatch failed"
+    schedule.last_run_at = now
+    schedule.last_status = f"error:{detail_text}"
+    if _schedule_runs_once(schedule):
+        schedule.enabled = False
+        schedule.next_run_at = None
+    elif schedule.enabled:
+        schedule.next_run_at = _compute_next_run(schedule.cron, schedule.timezone, now)
+    session.add(schedule)
+
+
+def _ensure_workspace_api_key_if_required(session: Session, workspace_id: UUID) -> None:
+    if not get_settings().require_byok:
+        return
+    api_key_entry = (
+        session.query(WorkspaceAPIKey)
+        .filter(WorkspaceAPIKey.workspace_id == workspace_id)
+        .first()
+    )
+    if api_key_entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Workspace API key is required",
+        )
 
 
 def _normalize_output_file(value: object | None) -> str | None:
@@ -329,20 +363,27 @@ def run_schedule_now(
     if not workspace or workspace.owner_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
 
-    run, workspace_session = create_run_record(
-        session,
-        workspace=workspace,
-        user_id=current_user.id,
-        message=_compose_schedule_message(schedule),
-        workspace_session_id=schedule.workspace_session_id,
-        schedule_id=schedule.id,
-        session_title=f"Schedule: {schedule.name}",
-    )
+    now = _utc_now()
+    try:
+        _ensure_workspace_api_key_if_required(session, schedule.workspace_id)
+        run, workspace_session = create_run_record(
+            session,
+            workspace=workspace,
+            user_id=current_user.id,
+            message=_compose_schedule_message(schedule),
+            workspace_session_id=schedule.workspace_session_id,
+            schedule_id=schedule.id,
+            session_title=f"Schedule: {schedule.name}",
+        )
+    except HTTPException as exc:
+        _record_schedule_failure(session, schedule, detail=exc.detail, now=now)
+        session.commit()
+        raise
 
     if not schedule.workspace_session_id:
         schedule.workspace_session_id = workspace_session.id
 
-    schedule.last_run_at = _utc_now()
+    schedule.last_run_at = now
     schedule.last_status = run.status
     if _schedule_runs_once(schedule):
         schedule.enabled = False
@@ -383,6 +424,7 @@ def dispatch_due_schedules(
             continue
 
         try:
+            _ensure_workspace_api_key_if_required(session, schedule.workspace_id)
             run, workspace_session = create_run_record(
                 session,
                 workspace=workspace,
@@ -393,14 +435,7 @@ def dispatch_due_schedules(
                 session_title=f"Schedule: {schedule.name}",
             )
         except HTTPException as exc:
-            schedule.last_run_at = now
-            schedule.last_status = f"error:{exc.detail}"
-            if _schedule_runs_once(schedule):
-                schedule.enabled = False
-                schedule.next_run_at = None
-            else:
-                schedule.next_run_at = _compute_next_run(schedule.cron, schedule.timezone, now)
-            session.add(schedule)
+            _record_schedule_failure(session, schedule, detail=exc.detail, now=now)
             session.commit()
             continue
 
