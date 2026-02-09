@@ -10,10 +10,11 @@ os.environ.setdefault("JWT_SECRET_KEY", "super-secret")
 os.environ.setdefault("FERNET_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 os.environ.setdefault("CLERK_TEST_MODE", "true")
 os.environ.setdefault("RUNNER_TOKEN", "runner-secret")
+os.environ.setdefault("CLAUDEAGENTSDK_ADMIN_TOKEN", "admin-secret")
 
 from app import app  # noqa: E402
 from claudeagentsdk.db import SessionLocal  # noqa: E402
-from claudeagentsdk.models import AgentRun, WorkspaceSchedule  # noqa: E402
+from claudeagentsdk.models import AgentRun, Workspace, WorkspaceSchedule  # noqa: E402
 
 
 pytestmark = pytest.mark.anyio
@@ -82,6 +83,46 @@ async def test_create_and_list_schedules():
         schedules = list_resp.json()
         assert len(schedules) == 1
         assert schedules[0]["name"] == "Daily summary"
+
+
+async def test_admin_token_can_manage_workspace_schedules_for_other_owner():
+    async with build_client() as client:
+        first_headers = auth_headers(email="aaa-first@example.com")
+        owner_headers = auth_headers(email="zzz-owner@example.com")
+
+        # Ensure the "first user" differs from the workspace owner.
+        profile_resp = await client.get("/api/auth/profile", headers=first_headers)
+        assert profile_resp.status_code == 200, profile_resp.text
+
+        workspace_id = await _create_workspace(client, owner_headers)
+
+        create_resp = await client.post(
+            f"/api/workspaces/{workspace_id}/schedules",
+            json={
+                "name": "Admin-created schedule",
+                "prompt_template": "Run as admin-created schedule.",
+                "cron": "*/10 * * * *",
+                "timezone": "UTC",
+            },
+            headers={"X-Admin-Token": "admin-secret"},
+        )
+        assert create_resp.status_code == 201, create_resp.text
+        schedule_id = create_resp.json()["id"]
+
+        with SessionLocal() as db:
+            schedule = db.get(WorkspaceSchedule, schedule_id)
+            workspace = db.get(Workspace, workspace_id)
+            assert schedule is not None
+            assert workspace is not None
+            assert str(schedule.user_id) == str(workspace.owner_id)
+
+        list_resp = await client.get(
+            f"/api/workspaces/{workspace_id}/schedules",
+            headers={"X-Admin-Token": "admin-secret"},
+        )
+        assert list_resp.status_code == 200, list_resp.text
+        schedule_ids = {item["id"] for item in list_resp.json()}
+        assert schedule_id in schedule_ids
 
 
 async def test_dispatch_due_schedules(monkeypatch):
