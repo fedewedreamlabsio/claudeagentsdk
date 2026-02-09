@@ -4,12 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const apiMocks = vi.hoisted(() => ({
   getSessionDetail: vi.fn(),
   getRun: vi.fn(),
+  createRun: vi.fn(),
 }));
 
 vi.mock('../api/client.js', () => ({
   api: {
     getSessionDetail: apiMocks.getSessionDetail,
     getRun: apiMocks.getRun,
+    createRun: apiMocks.createRun,
   },
 }));
 
@@ -33,6 +35,7 @@ const buildMessages = (count) =>
 
 describe('useWorkspaceSessionRuns', () => {
   let latest;
+  const originalFetch = global.fetch;
 
   beforeEach(() => {
     apiMocks.getSessionDetail.mockImplementation((_sessionId, params) =>
@@ -46,6 +49,7 @@ describe('useWorkspaceSessionRuns', () => {
       }),
     );
     apiMocks.getRun.mockResolvedValue({ data: { status: 'completed' } });
+    apiMocks.createRun.mockRejectedValue(new Error('createRun blocked in test'));
     act(() => {
       useWorkspaceSessionStore.getState().reset();
     });
@@ -57,6 +61,8 @@ describe('useWorkspaceSessionRuns', () => {
   afterEach(() => {
     apiMocks.getSessionDetail.mockClear();
     apiMocks.getRun.mockClear();
+    apiMocks.createRun.mockClear();
+    global.fetch = originalFetch;
     latest = null;
   });
 
@@ -97,4 +103,5 @@ describe('useWorkspaceSessionRuns', () => {
       });
     });
   });
+
 });
