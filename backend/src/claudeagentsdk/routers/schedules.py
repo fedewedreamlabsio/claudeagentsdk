@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from ..config import get_settings
 from ..db import get_session
 from ..dependencies import get_current_user_or_admin
-from ..internal_auth import require_runner_token
+from ..internal_auth import require_runner_token, verify_admin_token
 from ..models import Workspace, WorkspaceAPIKey, WorkspaceSchedule, WorkspaceSession
 from ..run_dispatch import dispatch_run
 from ..run_factory import create_run_record
@@ -201,25 +201,26 @@ def _to_schedule_read(schedule: WorkspaceSchedule) -> WorkspaceScheduleRead:
     )
 
 
+def _is_admin_request(admin_token: str | None) -> bool:
+    return bool(admin_token)
+
+
 @router.get("/workspaces/{workspace_id}/schedules", response_model=List[WorkspaceScheduleRead])
 def list_schedules(
     workspace_id: UUID,
     current_user=Depends(get_current_user_or_admin),
+    admin_token: str | None = Depends(verify_admin_token),
     session: Session = Depends(get_session),
 ):
+    is_admin = _is_admin_request(admin_token)
     workspace = session.get(Workspace, workspace_id)
-    if not workspace or workspace.owner_id != current_user.id:
+    if not workspace or (not is_admin and workspace.owner_id != current_user.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
 
-    schedules = (
-        session.query(WorkspaceSchedule)
-        .filter(
-            WorkspaceSchedule.workspace_id == workspace_id,
-            WorkspaceSchedule.user_id == current_user.id,
-        )
-        .order_by(WorkspaceSchedule.created_at.desc())
-        .all()
-    )
+    query = session.query(WorkspaceSchedule).filter(WorkspaceSchedule.workspace_id == workspace_id)
+    if not is_admin:
+        query = query.filter(WorkspaceSchedule.user_id == current_user.id)
+    schedules = query.order_by(WorkspaceSchedule.created_at.desc()).all()
     return [_to_schedule_read(schedule) for schedule in schedules]
 
 
@@ -228,11 +229,14 @@ def create_schedule(
     workspace_id: UUID,
     payload: WorkspaceScheduleCreate,
     current_user=Depends(get_current_user_or_admin),
+    admin_token: str | None = Depends(verify_admin_token),
     session: Session = Depends(get_session),
 ):
+    is_admin = _is_admin_request(admin_token)
     workspace = session.get(Workspace, workspace_id)
-    if not workspace or workspace.owner_id != current_user.id:
+    if not workspace or (not is_admin and workspace.owner_id != current_user.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+    schedule_user_id = workspace.owner_id if is_admin else current_user.id
 
     name = payload.name.strip()
     if not name:
@@ -252,11 +256,11 @@ def create_schedule(
         next_run = None
 
     if payload.workspace_session_id:
-        _resolve_workspace_session(session, workspace_id, current_user.id, payload.workspace_session_id)
+        _resolve_workspace_session(session, workspace_id, schedule_user_id, payload.workspace_session_id)
 
     schedule = WorkspaceSchedule(
         workspace_id=workspace_id,
-        user_id=current_user.id,
+        user_id=schedule_user_id,
         name=name,
         prompt_template=payload.prompt_template,
         cron=cron_expr,
@@ -279,10 +283,12 @@ def update_schedule(
     schedule_id: UUID,
     payload: WorkspaceScheduleUpdate,
     current_user=Depends(get_current_user_or_admin),
+    admin_token: str | None = Depends(verify_admin_token),
     session: Session = Depends(get_session),
 ):
+    is_admin = _is_admin_request(admin_token)
     schedule = session.get(WorkspaceSchedule, schedule_id)
-    if not schedule or schedule.user_id != current_user.id:
+    if not schedule or (not is_admin and schedule.user_id != current_user.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Schedule not found")
 
     fields = payload.model_fields_set
@@ -338,10 +344,12 @@ def update_schedule(
 def delete_schedule(
     schedule_id: UUID,
     current_user=Depends(get_current_user_or_admin),
+    admin_token: str | None = Depends(verify_admin_token),
     session: Session = Depends(get_session),
 ):
+    is_admin = _is_admin_request(admin_token)
     schedule = session.get(WorkspaceSchedule, schedule_id)
-    if not schedule or schedule.user_id != current_user.id:
+    if not schedule or (not is_admin and schedule.user_id != current_user.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Schedule not found")
 
     session.delete(schedule)
@@ -353,14 +361,16 @@ def run_schedule_now(
     schedule_id: UUID,
     background_tasks: BackgroundTasks,
     current_user=Depends(get_current_user_or_admin),
+    admin_token: str | None = Depends(verify_admin_token),
     session: Session = Depends(get_session),
 ):
+    is_admin = _is_admin_request(admin_token)
     schedule = session.get(WorkspaceSchedule, schedule_id)
-    if not schedule or schedule.user_id != current_user.id:
+    if not schedule or (not is_admin and schedule.user_id != current_user.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Schedule not found")
 
     workspace = session.get(Workspace, schedule.workspace_id)
-    if not workspace or workspace.owner_id != current_user.id:
+    if not workspace or (not is_admin and workspace.owner_id != current_user.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
 
     now = _utc_now()
@@ -369,7 +379,7 @@ def run_schedule_now(
         run, workspace_session = create_run_record(
             session,
             workspace=workspace,
-            user_id=current_user.id,
+            user_id=schedule.user_id,
             message=_compose_schedule_message(schedule),
             workspace_session_id=schedule.workspace_session_id,
             schedule_id=schedule.id,
