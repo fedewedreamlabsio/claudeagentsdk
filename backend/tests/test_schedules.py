@@ -45,6 +45,15 @@ async def _create_workspace(client, headers):
     return resp.json()["id"]
 
 
+async def _set_workspace_api_key(client, headers, workspace_id):
+    resp = await client.post(
+        f"/api/workspaces/{workspace_id}/api-key",
+        json={"provider": "anthropic", "api_key": "sk-ant-test-1234567890"},
+        headers=headers,
+    )
+    assert resp.status_code == 201, resp.text
+
+
 async def test_create_and_list_schedules():
     async with build_client() as client:
         headers = auth_headers()
@@ -79,6 +88,7 @@ async def test_dispatch_due_schedules(monkeypatch):
     async with build_client() as client:
         headers = auth_headers(email="dispatch@example.com")
         workspace_id = await _create_workspace(client, headers)
+        await _set_workspace_api_key(client, headers, workspace_id)
 
         create_resp = await client.post(
             f"/api/workspaces/{workspace_id}/schedules",
@@ -121,6 +131,7 @@ async def test_dispatch_due_one_shot_schedule_disables_itself(monkeypatch):
     async with build_client() as client:
         headers = auth_headers(email="oneshot@example.com")
         workspace_id = await _create_workspace(client, headers)
+        await _set_workspace_api_key(client, headers, workspace_id)
 
         create_resp = await client.post(
             f"/api/workspaces/{workspace_id}/schedules",
@@ -201,3 +212,89 @@ async def test_schedule_delivery_settings():
         updated = update_resp.json()
         assert updated["workspace_session_id"] is None
         assert updated["metadata"] is None
+
+
+async def test_dispatch_due_schedules_missing_api_key_marks_error_and_skips_run(monkeypatch):
+    async with build_client() as client:
+        headers = auth_headers(email="missing-key-dispatch@example.com")
+        workspace_id = await _create_workspace(client, headers)
+
+        create_resp = await client.post(
+            f"/api/workspaces/{workspace_id}/schedules",
+            json={
+                "name": "Needs BYOK",
+                "prompt_template": "Attempt run without workspace key.",
+                "cron": "*/5 * * * *",
+                "timezone": "UTC",
+            },
+            headers=headers,
+        )
+        assert create_resp.status_code == 201, create_resp.text
+        schedule_id = create_resp.json()["id"]
+
+        with SessionLocal() as db:
+            schedule = db.get(WorkspaceSchedule, schedule_id)
+            schedule.next_run_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+            db.add(schedule)
+            db.commit()
+
+        from claudeagentsdk.routers import schedules as schedules_router
+
+        monkeypatch.setattr(schedules_router, "dispatch_run", lambda _run_id: None)
+
+        dispatch_resp = await client.post(
+            "/api/schedules/dispatch",
+            headers={"X-Runner-Token": "runner-secret"},
+        )
+        assert dispatch_resp.status_code == 200, dispatch_resp.text
+        payload = dispatch_resp.json()
+        assert payload["dispatched"] == 0
+        assert payload["schedule_ids"] == []
+
+        with SessionLocal() as db:
+            schedule = db.get(WorkspaceSchedule, schedule_id)
+            assert schedule is not None
+            assert schedule.last_run_at is not None
+            assert schedule.last_status == "error:Workspace API key is required"
+            assert schedule.enabled is True
+            assert schedule.next_run_at is not None
+
+            run = db.query(AgentRun).filter(AgentRun.schedule_id == schedule_id).first()
+            assert run is None
+
+
+async def test_run_schedule_now_missing_api_key_fails_fast_and_records_status():
+    async with build_client() as client:
+        headers = auth_headers(email="missing-key-run-now@example.com")
+        workspace_id = await _create_workspace(client, headers)
+
+        create_resp = await client.post(
+            f"/api/workspaces/{workspace_id}/schedules",
+            json={
+                "name": "One shot without key",
+                "prompt_template": "Try run now.",
+                "cron": "20 14 7 2 *",
+                "timezone": "UTC",
+            },
+            headers=headers,
+        )
+        assert create_resp.status_code == 201, create_resp.text
+        schedule_id = create_resp.json()["id"]
+
+        run_resp = await client.post(
+            f"/api/schedules/{schedule_id}/run",
+            headers=headers,
+        )
+        assert run_resp.status_code == 409, run_resp.text
+        assert run_resp.json()["detail"] == "Workspace API key is required"
+
+        with SessionLocal() as db:
+            schedule = db.get(WorkspaceSchedule, schedule_id)
+            assert schedule is not None
+            assert schedule.last_run_at is not None
+            assert schedule.last_status == "error:Workspace API key is required"
+            assert schedule.enabled is False
+            assert schedule.next_run_at is None
+
+            run = db.query(AgentRun).filter(AgentRun.schedule_id == schedule_id).first()
+            assert run is None
