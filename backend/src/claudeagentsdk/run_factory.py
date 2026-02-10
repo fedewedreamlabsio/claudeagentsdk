@@ -31,7 +31,8 @@ def create_run_record(
     workspace_session_id: Optional[UUID] = None,
     schedule_id: Optional[UUID] = None,
     session_title: Optional[str] = None,
-) -> tuple[AgentRun, WorkspaceSession]:
+    create_session_if_missing: bool = True,
+) -> tuple[AgentRun, WorkspaceSession | None]:
     workspace_session: WorkspaceSession | None = None
     if workspace_session_id:
         candidate = session.get(WorkspaceSession, workspace_session_id)
@@ -42,7 +43,7 @@ def create_run_record(
         if candidate.workspace_id is None:
             candidate.workspace_id = workspace.id
         workspace_session = candidate
-    else:
+    elif create_session_if_missing:
         workspace_session = WorkspaceSession(
             user_id=user_id,
             workspace_id=workspace.id,
@@ -90,21 +91,22 @@ def create_run_record(
         if previous and previous.sandbox_id:
             sandbox_id = previous.sandbox_id
 
-    session.add(
-        Message(
-            session_id=workspace_session.id,
-            role=MessageRole.USER,
-            content=message,
+    if workspace_session:
+        session.add(
+            Message(
+                session_id=workspace_session.id,
+                role=MessageRole.USER,
+                content=message,
+            )
         )
-    )
 
-    workspace_session.updated_at = now
-    session.add(workspace_session)
+        workspace_session.updated_at = now
+        session.add(workspace_session)
 
     run = AgentRun(
         workspace_id=workspace.id,
         user_id=user_id,
-        workspace_session_id=workspace_session.id,
+        workspace_session_id=workspace_session.id if workspace_session else None,
         schedule_id=schedule_id,
         status=AgentRunStatus.QUEUED,
         input_message=message,

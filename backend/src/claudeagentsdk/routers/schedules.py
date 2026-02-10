@@ -89,6 +89,14 @@ def _normalize_schedule_metadata(metadata: object | None, cron_expr: str) -> dic
     if "run_once" not in normalized and _infer_run_once_from_cron(cron_expr):
         normalized["run_once"] = True
 
+    delivery_mode = normalized.get("delivery_mode")
+    if delivery_mode is not None:
+        normalized_delivery = str(delivery_mode).strip().lower()
+        if normalized_delivery in {"chat", "background"}:
+            normalized["delivery_mode"] = normalized_delivery
+        else:
+            normalized.pop("delivery_mode", None)
+
     return normalized or None
 
 
@@ -98,6 +106,14 @@ def _schedule_runs_once(schedule: WorkspaceSchedule) -> bool:
     if run_once is None:
         return _infer_run_once_from_cron(schedule.cron)
     return bool(run_once)
+
+
+def _schedule_delivery_mode(schedule: WorkspaceSchedule) -> str:
+    metadata = schedule.metadata_json if isinstance(schedule.metadata_json, dict) else {}
+    delivery_mode = str(metadata.get("delivery_mode") or "").strip().lower()
+    if delivery_mode == "background":
+        return "background"
+    return "chat"
 
 
 def _record_schedule_failure(
@@ -255,8 +271,11 @@ def create_schedule(
     if not enabled:
         next_run = None
 
-    if payload.workspace_session_id:
-        _resolve_workspace_session(session, workspace_id, schedule_user_id, payload.workspace_session_id)
+    delivery_mode = str((metadata_json or {}).get("delivery_mode") or "").strip().lower()
+    target_workspace_session_id = payload.workspace_session_id if delivery_mode != "background" else None
+
+    if target_workspace_session_id:
+        _resolve_workspace_session(session, workspace_id, schedule_user_id, target_workspace_session_id)
 
     schedule = WorkspaceSchedule(
         workspace_id=workspace_id,
@@ -269,7 +288,7 @@ def create_schedule(
         next_run_at=next_run,
         model_override=payload.model_override,
         thinking_budget_override=payload.thinking_budget_override,
-        workspace_session_id=payload.workspace_session_id,
+        workspace_session_id=target_workspace_session_id,
         metadata_json=metadata_json,
     )
     session.add(schedule)
@@ -328,6 +347,8 @@ def update_schedule(
         schedule.workspace_session_id = payload.workspace_session_id
 
     schedule.metadata_json = _normalize_schedule_metadata(schedule.metadata_json, schedule.cron)
+    if _schedule_delivery_mode(schedule) == "background":
+        schedule.workspace_session_id = None
 
     if schedule.enabled:
         schedule.next_run_at = _compute_next_run(schedule.cron, schedule.timezone)
@@ -374,6 +395,9 @@ def run_schedule_now(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
 
     now = _utc_now()
+    delivery_mode = _schedule_delivery_mode(schedule)
+    create_session_if_missing = delivery_mode != "background"
+    target_session_id = schedule.workspace_session_id if delivery_mode != "background" else None
     try:
         _ensure_workspace_api_key_if_required(session, schedule.workspace_id)
         run, workspace_session = create_run_record(
@@ -381,16 +405,17 @@ def run_schedule_now(
             workspace=workspace,
             user_id=schedule.user_id,
             message=_compose_schedule_message(schedule),
-            workspace_session_id=schedule.workspace_session_id,
+            workspace_session_id=target_session_id,
             schedule_id=schedule.id,
             session_title=f"Schedule: {schedule.name}",
+            create_session_if_missing=create_session_if_missing,
         )
     except HTTPException as exc:
         _record_schedule_failure(session, schedule, detail=exc.detail, now=now)
         session.commit()
         raise
 
-    if not schedule.workspace_session_id:
+    if create_session_if_missing and not schedule.workspace_session_id and workspace_session:
         schedule.workspace_session_id = workspace_session.id
 
     schedule.last_run_at = now
@@ -433,6 +458,9 @@ def dispatch_due_schedules(
         if not workspace:
             continue
 
+        delivery_mode = _schedule_delivery_mode(schedule)
+        create_session_if_missing = delivery_mode != "background"
+        target_session_id = schedule.workspace_session_id if delivery_mode != "background" else None
         try:
             _ensure_workspace_api_key_if_required(session, schedule.workspace_id)
             run, workspace_session = create_run_record(
@@ -440,16 +468,17 @@ def dispatch_due_schedules(
                 workspace=workspace,
                 user_id=schedule.user_id,
                 message=_compose_schedule_message(schedule),
-                workspace_session_id=schedule.workspace_session_id,
+                workspace_session_id=target_session_id,
                 schedule_id=schedule.id,
                 session_title=f"Schedule: {schedule.name}",
+                create_session_if_missing=create_session_if_missing,
             )
         except HTTPException as exc:
             _record_schedule_failure(session, schedule, detail=exc.detail, now=now)
             session.commit()
             continue
 
-        if not schedule.workspace_session_id:
+        if create_session_if_missing and not schedule.workspace_session_id and workspace_session:
             schedule.workspace_session_id = workspace_session.id
 
         schedule.last_run_at = now
