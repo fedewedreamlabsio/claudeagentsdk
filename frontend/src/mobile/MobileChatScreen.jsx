@@ -11,10 +11,15 @@ import MobileComposer from './MobileComposer.jsx';
 import { useWorkspaceSession } from '../hooks/useWorkspaceSession.js';
 import useSelectedWorkspaceStore from '../store/useSelectedWorkspaceStore.js';
 
+const isScheduleSession = (session) => {
+  const title = session?.title || '';
+  return title.startsWith('Schedule:');
+};
+
 const pickLatestSessionId = (sessions) => {
   if (!Array.isArray(sessions) || sessions.length === 0) return null;
-  const first = sessions[0];
-  return first?.id || null;
+  const liveSession = sessions.find((session) => !isScheduleSession(session));
+  return (liveSession || sessions[0])?.id || null;
 };
 
 const MobileChatInner = ({ workspaceId, workspaceName, userApiKey, loadingUserApiKey, sessionId }) => {

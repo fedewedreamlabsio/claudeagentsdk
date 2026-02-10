@@ -125,6 +125,55 @@ async def test_admin_token_can_manage_workspace_schedules_for_other_owner():
         assert schedule_id in schedule_ids
 
 
+async def test_background_delivery_dispatches_without_creating_session(monkeypatch):
+    async with build_client() as client:
+        headers = auth_headers(email="background@example.com")
+        workspace_id = await _create_workspace(client, headers)
+        await _set_workspace_api_key(client, headers, workspace_id)
+
+        create_resp = await client.post(
+            f"/api/workspaces/{workspace_id}/schedules",
+            json={
+                "name": "Background run",
+                "prompt_template": "Do the work in the background.",
+                "cron": "*/5 * * * *",
+                "timezone": "UTC",
+                "metadata": {"delivery_mode": "background"},
+            },
+            headers=headers,
+        )
+        assert create_resp.status_code == 201, create_resp.text
+        schedule_id = create_resp.json()["id"]
+        assert create_resp.json()["workspace_session_id"] is None
+
+        with SessionLocal() as db:
+            schedule = db.get(WorkspaceSchedule, schedule_id)
+            schedule.next_run_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+            db.add(schedule)
+            db.commit()
+
+        from claudeagentsdk.routers import schedules as schedules_router
+
+        monkeypatch.setattr(schedules_router, "dispatch_run", lambda _run_id: None)
+
+        dispatch_resp = await client.post(
+            "/api/schedules/dispatch",
+            headers={"X-Runner-Token": "runner-secret"},
+        )
+        assert dispatch_resp.status_code == 200, dispatch_resp.text
+        payload = dispatch_resp.json()
+        assert payload["dispatched"] >= 1
+        assert schedule_id in payload["schedule_ids"]
+
+        with SessionLocal() as db:
+            run = db.query(AgentRun).filter(AgentRun.schedule_id == schedule_id).first()
+            assert run is not None
+            assert run.workspace_session_id is None
+            schedule = db.get(WorkspaceSchedule, schedule_id)
+            assert schedule is not None
+            assert schedule.workspace_session_id is None
+
+
 async def test_dispatch_due_schedules(monkeypatch):
     async with build_client() as client:
         headers = auth_headers(email="dispatch@example.com")

@@ -50,8 +50,8 @@ describe('WorkspaceSchedulesPanel', () => {
       target: { value: 'reports/daily.md' },
     });
 
-    fireEvent.change(screen.getByDisplayValue(/Inbox/i), {
-      target: { value: 'session' },
+    fireEvent.change(screen.getByDisplayValue(/Background task/i), {
+      target: { value: 'chat' },
     });
 
     fireEvent.click(screen.getByRole('button', { name: /create schedule/i }));
@@ -64,7 +64,7 @@ describe('WorkspaceSchedulesPanel', () => {
         prompt_template: 'Find 5 tweet ideas.',
         enabled: true,
         workspace_session_id: 'session-123',
-        metadata: { output_file: 'reports/daily.md' },
+        metadata: { output_file: 'reports/daily.md', delivery_mode: 'chat' },
       });
     });
   });
@@ -104,6 +104,7 @@ describe('WorkspaceSchedulesPanel', () => {
         enabled: true,
         workspace_session_id: null,
         metadata: {
+          delivery_mode: 'background',
           email: {
             recipients: ['ops@example.com'],
             subject: 'Brief {{schedule}}',

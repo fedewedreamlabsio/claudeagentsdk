@@ -5,13 +5,13 @@ import { api } from '../../api/client.js';
 
 const DELIVERY_OPTIONS = [
   {
-    id: 'inbox',
-    label: 'Inbox (new session)',
-    description: 'Keeps scheduled runs in their own thread.',
+    id: 'background',
+    label: 'Background task',
+    description: 'Runs headless and updates files/email without chat output.',
   },
   {
-    id: 'session',
-    label: 'Current chat',
+    id: 'chat',
+    label: 'Main conversation',
     description: 'Posts results into the active chat session.',
   },
 ];
@@ -35,6 +35,16 @@ const parseOutputFile = (metadata) => {
   if (!metadata || typeof metadata !== 'object') return '';
   const value = metadata.output_file;
   return typeof value === 'string' ? value : '';
+};
+
+const parseDeliveryMode = (schedule) => {
+  const metadata = schedule?.metadata;
+  if (metadata && typeof metadata === 'object') {
+    const mode = String(metadata.delivery_mode || '').trim().toLowerCase();
+    if (mode === 'background' || mode === 'chat') return mode;
+  }
+  if (schedule?.workspace_session_id) return 'chat';
+  return 'background';
 };
 
 const parseEmailConfig = (metadata) => {
@@ -75,7 +85,7 @@ const WorkspaceSchedulesPanel = ({ workspaceId, currentSessionId, variant = 'car
   const [cron, setCron] = useState('0 9 * * *');
   const [timezone, setTimezone] = useState(defaultTimezone());
   const [prompt, setPrompt] = useState('');
-  const [delivery, setDelivery] = useState('inbox');
+  const [delivery, setDelivery] = useState('background');
   const [deliverySessionId, setDeliverySessionId] = useState(null);
   const [outputFile, setOutputFile] = useState('');
   const [emailEnabled, setEmailEnabled] = useState(false);
@@ -125,7 +135,7 @@ const WorkspaceSchedulesPanel = ({ workspaceId, currentSessionId, variant = 'car
     setCron('0 9 * * *');
     setTimezone(defaultTimezone());
     setPrompt('');
-    setDelivery('inbox');
+    setDelivery('background');
     setDeliverySessionId(null);
     setOutputFile('');
     setEmailEnabled(false);
@@ -203,11 +213,11 @@ const WorkspaceSchedulesPanel = ({ workspaceId, currentSessionId, variant = 'car
       setError('Prompt template is required.');
       return;
     }
-    const targetSessionId = delivery === 'session'
+    const targetSessionId = delivery === 'chat'
       ? (editingId ? deliverySessionId : currentSessionId)
       : null;
 
-    if (delivery === 'session' && !targetSessionId) {
+    if (delivery === 'chat' && !targetSessionId) {
       setError('Open a chat session before delivering into it.');
       return;
     }
@@ -236,6 +246,7 @@ const WorkspaceSchedulesPanel = ({ workspaceId, currentSessionId, variant = 'car
       }
       metadata.email = emailConfig;
     }
+    metadata.delivery_mode = delivery === 'chat' ? 'chat' : 'background';
 
     const metadataPayload = Object.keys(metadata).length ? metadata : null;
 
@@ -263,7 +274,7 @@ const WorkspaceSchedulesPanel = ({ workspaceId, currentSessionId, variant = 'car
     setCron(schedule.cron || '');
     setTimezone(schedule.timezone || 'UTC');
     setPrompt(schedule.prompt_template || '');
-    setDelivery(schedule.workspace_session_id ? 'session' : 'inbox');
+    setDelivery(parseDeliveryMode(schedule));
     setDeliverySessionId(schedule.workspace_session_id || null);
     setOutputFile(parseOutputFile(schedule.metadata));
     const emailConfig = parseEmailConfig(schedule.metadata);
@@ -370,7 +381,7 @@ const WorkspaceSchedulesPanel = ({ workspaceId, currentSessionId, variant = 'car
             <p className="text-xs text-white/40">
               {DELIVERY_OPTIONS.find((option) => option.id === delivery)?.description}
             </p>
-            {delivery === 'session' && currentSessionId ? (
+            {delivery === 'chat' && currentSessionId ? (
               <button
                 type="button"
                 onClick={() => setDeliverySessionId(currentSessionId)}
@@ -513,7 +524,8 @@ const WorkspaceSchedulesPanel = ({ workspaceId, currentSessionId, variant = 'car
               const emailPreview = emailConfig.enabled
                 ? formatRecipientPreview(emailConfig.recipients)
                 : '';
-              const deliveryLabel = schedule.workspace_session_id ? 'Current chat' : 'Inbox';
+              const deliveryMode = parseDeliveryMode(schedule);
+              const deliveryLabel = deliveryMode === 'chat' ? 'Main conversation' : 'Background task';
               return (
                 <div
                   key={schedule.id}
