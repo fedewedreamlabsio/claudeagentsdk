@@ -23,7 +23,7 @@ from ..config import get_settings
 from ..crypto import encrypt_secret
 from ..db import get_session, init_db
 from ..dependencies import get_current_user, get_current_user_or_admin
-from ..internal_auth import require_runner_token
+from ..internal_auth import require_runner_token, verify_admin_token
 from ..models import (
     AgentRun,
     APIProvider,
@@ -405,7 +405,8 @@ def update_workspace_settings(
 @router.get("/{workspace_id}/api-key", response_model=WorkspaceAPIKeyRead | None)
 def get_workspace_api_key(
     workspace_id: UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user_or_admin),
+    admin_token: str | None = Depends(verify_admin_token),
     session: Session = Depends(get_session),
 ):
     try:
@@ -414,8 +415,9 @@ def get_workspace_api_key(
         logger.exception("Failed to initialize database for workspace API keys")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Database is not ready")
 
+    is_admin = bool(admin_token)
     workspace = session.get(Workspace, workspace_id)
-    if not workspace or workspace.owner_id != current_user.id:
+    if not workspace or (not is_admin and workspace.owner_id != current_user.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
 
     key = (
@@ -438,7 +440,8 @@ def get_workspace_api_key(
 def upsert_workspace_api_key(
     workspace_id: UUID,
     payload: WorkspaceAPIKeyWrite,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user_or_admin),
+    admin_token: str | None = Depends(verify_admin_token),
     session: Session = Depends(get_session),
 ):
     try:
@@ -447,8 +450,9 @@ def upsert_workspace_api_key(
         logger.exception("Failed to initialize database for workspace API keys")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Database is not ready")
 
+    is_admin = bool(admin_token)
     workspace = session.get(Workspace, workspace_id)
-    if not workspace or workspace.owner_id != current_user.id:
+    if not workspace or (not is_admin and workspace.owner_id != current_user.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
 
     try:
@@ -506,7 +510,8 @@ def upsert_workspace_api_key(
 @router.delete("/{workspace_id}/api-key", status_code=status.HTTP_204_NO_CONTENT)
 def delete_workspace_api_key(
     workspace_id: UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user_or_admin),
+    admin_token: str | None = Depends(verify_admin_token),
     session: Session = Depends(get_session),
 ):
     try:
@@ -515,8 +520,9 @@ def delete_workspace_api_key(
         logger.exception("Failed to initialize database for workspace API keys")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Database is not ready")
 
+    is_admin = bool(admin_token)
     workspace = session.get(Workspace, workspace_id)
-    if not workspace or workspace.owner_id != current_user.id:
+    if not workspace or (not is_admin and workspace.owner_id != current_user.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
 
     key = (

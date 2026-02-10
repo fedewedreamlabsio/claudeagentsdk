@@ -8,6 +8,7 @@ os.environ.setdefault("DATABASE_URL", "sqlite:///./test_app.db")
 os.environ.setdefault("JWT_SECRET_KEY", "super-secret")
 os.environ.setdefault("FERNET_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 os.environ.setdefault("CLERK_TEST_MODE", "true")
+os.environ.setdefault("CLAUDEAGENTSDK_ADMIN_TOKEN", "admin-secret")
 
 from httpx import ASGITransport, AsyncClient  # noqa: E402
 from app import _resolve_workspace_api_key, app  # noqa: E402
@@ -39,6 +40,10 @@ async def build_client():
 
 def auth_headers(identifier="tester@example.com"):
     return {"Authorization": f"Bearer test-user:{identifier}"}
+
+
+def admin_headers():
+    return {"X-Admin-Token": "admin-secret"}
 
 
 async def test_profile_and_workspace_flow():
@@ -144,6 +149,49 @@ async def test_api_key_crud():
         assert resp.json() is None
 
 
+async def test_api_key_crud_with_admin_token():
+    async with build_client() as client:
+        headers = auth_headers("api-admin@example.com")
+        ws_response = await client.post(
+            "/api/workspaces",
+            json={"name": "Key Workspace Admin", "description": "Admin API key test"},
+            headers=headers,
+        )
+        assert ws_response.status_code == 201, ws_response.text
+        workspace_id = ws_response.json()["id"]
+
+        openrouter_key = "sk-" + "or-" + "placeholder-EFGH"
+        resp = await client.post(
+            f"/api/workspaces/{workspace_id}/api-key",
+            json={"provider": "openrouter", "api_key": openrouter_key},
+            headers=admin_headers(),
+        )
+        assert resp.status_code == 201
+        body = resp.json()
+        assert body["last_four"] == "EFGH"
+        assert body["provider"] == "openrouter"
+
+        resp = await client.get(
+            f"/api/workspaces/{workspace_id}/api-key",
+            headers=admin_headers(),
+        )
+        assert resp.status_code == 200
+        assert resp.json()["last_four"] == "EFGH"
+
+        resp = await client.delete(
+            f"/api/workspaces/{workspace_id}/api-key",
+            headers=admin_headers(),
+        )
+        assert resp.status_code == 204
+
+        resp = await client.get(
+            f"/api/workspaces/{workspace_id}/api-key",
+            headers=admin_headers(),
+        )
+        assert resp.status_code == 200
+        assert resp.json() is None
+
+
 async def test_resolve_workspace_api_key_requires_key():
     async with build_client() as client:
         headers = auth_headers("require-check@example.com")
@@ -193,5 +241,3 @@ async def test_resolve_workspace_api_key_returns_env_when_present():
             env, message = _resolve_workspace_api_key(session, workspace)
             assert message is None
             assert env == {"ANTHROPIC_API_KEY": "sk-ant-placeholder-USER"}
-
-
