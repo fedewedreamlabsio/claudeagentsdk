@@ -90,23 +90,45 @@ export default async function handler(req, res) {
     return Sandbox.create(options);
   };
 
-  const persistSandboxId = async () => fetch(backendUrl(`/api/runs/${runId}/status`), {
+  const postRunStatus = async (payload) => fetch(backendUrl(`/api/runs/${runId}/status`), {
     method: 'POST',
     headers: {
       ...headers,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ status: 'running', sandbox_id: sandbox.sandboxId }),
+    body: JSON.stringify(payload),
   }).catch(() => null);
 
-  const logRunnerEvent = async (content) => fetch(backendUrl(`/api/runs/${runId}/events`), {
+  const persistSandboxId = async () => postRunStatus({
+    status: 'running',
+    sandbox_id: sandbox.sandboxId,
+  });
+
+  const postRunEvents = async (events) => fetch(backendUrl(`/api/runs/${runId}/events`), {
     method: 'POST',
     headers: {
       ...headers,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ events: [{ type: 'log', payload: { content } }] }),
+    body: JSON.stringify({ events }),
   }).catch(() => null);
+
+  const logRunnerEvent = async (content) => postRunEvents([{ type: 'log', payload: { content } }]);
+
+  const postRunnerFailure = async (message, { clearSandboxReuse = false } = {}) => {
+    const errorMessage = message || 'Runner failed';
+    await postRunEvents([{ type: 'error', payload: { message: errorMessage } }]);
+
+    const statusPayload = {
+      status: 'error',
+      error_message: errorMessage,
+    };
+    if (clearSandboxReuse) {
+      // Empty string prevents future sandbox reuse while remaining schema-compatible.
+      statusPayload.sandbox_id = '';
+    }
+    await postRunStatus(statusPayload);
+  };
 
   const isSandboxGone = (error) => {
     const status = error?.status || error?.statusCode || error?.code;
@@ -1008,42 +1030,28 @@ main().catch(async (error) => {
 });
 `;
 
-    await writeSandboxFiles(
-      [
-        { path: '/vercel/sandbox/run-agent.mjs', content: Buffer.from(runAgentScript) },
-        { path: '/vercel/sandbox/bootstrap.mjs', content: Buffer.from(bootstrapScript) },
-      ],
-      [
-        { path: '/vercel/sandbox/workspace.zip', content: snapshotBytes },
-        { path: '/vercel/sandbox/run-agent.mjs', content: Buffer.from(runAgentScript) },
-        { path: '/vercel/sandbox/bootstrap.mjs', content: Buffer.from(bootstrapScript) },
-      ],
-    );
-
-    // Best-effort: let the user know the runner was invoked.
-    await fetch(backendUrl(`/api/runs/${runId}/events`), {
-      method: 'POST',
-      headers: {
-        ...headers,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        events: [
-          {
-            type: 'log',
-            payload: {
-              content: reusedSandbox
-                ? `Runner invoked. Reusing sandbox ${sandbox.sandboxId}.\n`
-                : snapshotUsed
-                  ? `Runner invoked (sandbox ${sandbox.sandboxId}) from snapshot ${SANDBOX_SNAPSHOT_ID}. Bootstrapping...\n`
-                  : `Runner invoked (sandbox ${sandbox.sandboxId}). Bootstrapping...\n`,
-            },
-          },
+    const launchBootstrap = async () => {
+      await writeSandboxFiles(
+        [
+          { path: '/vercel/sandbox/run-agent.mjs', content: Buffer.from(runAgentScript) },
+          { path: '/vercel/sandbox/bootstrap.mjs', content: Buffer.from(bootstrapScript) },
         ],
-      }),
-    }).catch(() => null);
+        [
+          { path: '/vercel/sandbox/workspace.zip', content: snapshotBytes },
+          { path: '/vercel/sandbox/run-agent.mjs', content: Buffer.from(runAgentScript) },
+          { path: '/vercel/sandbox/bootstrap.mjs', content: Buffer.from(bootstrapScript) },
+        ],
+      );
 
-    const sandboxBackendPreflight = `
+      await logRunnerEvent(
+        reusedSandbox
+          ? `Runner invoked. Reusing sandbox ${sandbox.sandboxId}.\n`
+          : snapshotUsed
+            ? `Runner invoked (sandbox ${sandbox.sandboxId}) from snapshot ${SANDBOX_SNAPSHOT_ID}. Bootstrapping...\n`
+            : `Runner invoked (sandbox ${sandbox.sandboxId}). Bootstrapping...\n`,
+      );
+
+      const sandboxBackendPreflight = `
 const https = require('https');
 const http = require('http');
 const { URL } = require('url');
@@ -1097,99 +1105,77 @@ req.write(payload);
 req.end();
 `;
 
-    // If the sandbox can't call back to the backend, the run will appear stuck.
-    // This preflight makes that failure mode visible immediately.
-    await sandbox.runCommand({
-      cmd: 'node',
-      args: ['-e', sandboxBackendPreflight],
-    });
+      // If the sandbox can't call back to the backend, the run will appear stuck.
+      // This preflight makes that failure mode visible immediately.
+      await sandbox.runCommand({
+        cmd: 'node',
+        args: ['-e', sandboxBackendPreflight],
+      });
 
-    // Validate scripts parse before detaching (syntax errors would otherwise be silent).
-    await sandbox.runCommand({ cmd: 'node', args: ['--check', '/vercel/sandbox/bootstrap.mjs'] });
-    await sandbox.runCommand({ cmd: 'node', args: ['--check', '/vercel/sandbox/run-agent.mjs'] });
+      // Validate scripts parse before detaching (syntax errors would otherwise be silent).
+      await sandbox.runCommand({ cmd: 'node', args: ['--check', '/vercel/sandbox/bootstrap.mjs'] });
+      await sandbox.runCommand({ cmd: 'node', args: ['--check', '/vercel/sandbox/run-agent.mjs'] });
 
-    // Launch bootstrap using Sandbox's detached command mode (preferred over shell "&").
-    const bootstrapCmd = await sandbox.runCommand({
-      cmd: 'node',
-      args: ['bootstrap.mjs'],
-      cwd: '/vercel/sandbox',
-      detached: true,
-    });
+      // Launch bootstrap using Sandbox's detached command mode (preferred over shell "&").
+      const bootstrapCmd = await sandbox.runCommand({
+        cmd: 'node',
+        args: ['bootstrap.mjs'],
+        cwd: '/vercel/sandbox',
+        detached: true,
+      });
 
-    await fetch(backendUrl(`/api/runs/${runId}/events`), {
-      method: 'POST',
-      headers: {
-        ...headers,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        events: [
-          {
-            type: 'log',
-            payload: {
-              content: `Bootstrap command started (cmdId ${bootstrapCmd.cmdId}).\n`,
-            },
-          },
-        ],
-      }),
-    }).catch(() => null);
+      await logRunnerEvent(`Bootstrap command started (cmdId ${bootstrapCmd.cmdId}).\n`);
 
-    // If the command fails instantly (e.g. wrong cwd / missing file), surface that quickly.
-    try {
-      const maybeFinished = await bootstrapCmd.wait({ signal: AbortSignal.timeout(3000) });
-      if (maybeFinished.exitCode != null && maybeFinished.exitCode !== 0) {
-        const stdout = await maybeFinished.stdout().catch(() => '');
-        const stderr = await maybeFinished.stderr().catch(() => '');
-        const detail = [stdout, stderr].filter(Boolean).join('\n').trim();
-
-        await fetch(backendUrl(`/api/runs/${runId}/events`), {
-          method: 'POST',
-          headers: {
-            ...headers,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            events: [
-              {
-                type: 'error',
-                payload: {
-                  message: detail || `bootstrap.mjs exited with code ${maybeFinished.exitCode}`,
-                },
-              },
-            ],
-          }),
-        }).catch(() => null);
-
-        await fetch(backendUrl(`/api/runs/${runId}/status`), {
-          method: 'POST',
-          headers: {
-            ...headers,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            status: 'error',
-            error_message: detail || `bootstrap.mjs exited with code ${maybeFinished.exitCode}`,
-          }),
-        }).catch(() => null);
+      // If the command fails instantly (e.g. wrong cwd / missing file), fail fast.
+      let quickFailureMessage = null;
+      try {
+        const maybeFinished = await bootstrapCmd.wait({ signal: AbortSignal.timeout(3000) });
+        if (maybeFinished.exitCode != null && maybeFinished.exitCode !== 0) {
+          const stdout = await maybeFinished.stdout().catch(() => '');
+          const stderr = await maybeFinished.stderr().catch(() => '');
+          const detail = [stdout, stderr].filter(Boolean).join('\n').trim();
+          quickFailureMessage = detail || `bootstrap.mjs exited with code ${maybeFinished.exitCode}`;
+        }
+      } catch {
+        // Expected: still running.
       }
-    } catch {
-      // Expected: still running.
+
+      if (quickFailureMessage) {
+        throw new Error(quickFailureMessage);
+      }
+    };
+
+    let retriedWithFreshSandbox = false;
+    while (true) {
+      try {
+        await launchBootstrap();
+        break;
+      } catch (error) {
+        const shouldRetryFreshSandbox =
+          !retriedWithFreshSandbox
+          && (snapshotUsed || reusedSandbox);
+        if (!shouldRetryFreshSandbox) {
+          throw error;
+        }
+        retriedWithFreshSandbox = true;
+        const detail = error?.message ? ` (${error.message})` : '';
+        await logRunnerEvent(`Sandbox startup failed${detail}. Recreating a fresh sandbox and retrying once.\n`);
+        await sandbox.stop().catch(() => null);
+        sandbox = await createSandbox({ useSnapshot: false });
+        reusedSandbox = false;
+        snapshotUsed = false;
+        sandboxRetry = false;
+        await persistSandboxId();
+      }
     }
 
     shouldStopSandbox = false;
 
     res.status(202).json({ ok: true, sandboxId: sandbox.sandboxId });
   } catch (error) {
-    await fetch(backendUrl(`/api/runs/${runId}/status`), {
-      method: 'POST',
-      headers: {
-        ...headers,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ status: 'error', error_message: error?.message || 'Runner failed' }),
-    }).catch(() => null);
-
-    res.status(500).json({ error: error?.message || 'Runner failed' });
+    const message = error?.message || 'Runner failed';
+    await postRunnerFailure(message, { clearSandboxReuse: true });
+    res.status(500).json({ error: message });
   } finally {
     if (shouldStopSandbox) {
       await sandbox.stop().catch(() => null);

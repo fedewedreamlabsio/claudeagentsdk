@@ -54,9 +54,7 @@ const MobileChatInner = ({ workspaceId, workspaceName, userApiKey, loadingUserAp
       isProcessing ||
       connectionStatus === 'connecting' ||
       connectionStatus === 'loading' ||
-      connectionStatus === 'requires-api-key' ||
-      connectionStatus === 'disconnected' ||
-      connectionStatus === 'error'
+      connectionStatus === 'requires-api-key'
     );
   }, [connectionStatus, isProcessing]);
 

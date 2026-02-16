@@ -174,9 +174,7 @@ const WorkspaceTile = ({
                 isProcessing ||
                 connectionStatus === 'connecting' ||
                 connectionStatus === 'loading' ||
-                connectionStatus === 'requires-api-key' ||
-                connectionStatus === 'disconnected' ||
-                connectionStatus === 'error'
+                connectionStatus === 'requires-api-key'
               }
               slashCommands={slashCommands}
             />

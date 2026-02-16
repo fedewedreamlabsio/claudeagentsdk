@@ -84,4 +84,33 @@ describe('WorkspaceTile', () => {
       expect(matched).toBe(true);
     });
   });
+
+  it('keeps composer enabled when disconnected and not processing so users can retry', async () => {
+    useWorkspaceSessionMock.mockReturnValue({
+      messages: [],
+      hasMoreMessages: false,
+      isHistoryLoading: false,
+      connectionStatus: 'disconnected',
+      isProcessing: false,
+      totalCostUsd: 0,
+      sendMessage: vi.fn(),
+      loadOlderMessages: vi.fn(),
+      reconnect: vi.fn(),
+      runnerStatus: null,
+      slashCommands: [],
+    });
+
+    const { getByTestId } = renderWithClient(
+      <WorkspaceTile
+        workspaceId="workspace-1"
+        isFocused
+        onFocus={() => {}}
+        onMetricsChange={() => {}}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(getByTestId('composer')).not.toBeDisabled();
+    });
+  });
 });

@@ -576,8 +576,6 @@ const WorkspacePageNew = () => {
                     connectionStatus === 'connecting' ||
                     connectionStatus === 'loading' ||
                     connectionStatus === 'requires-api-key' ||
-                    connectionStatus === 'disconnected' ||
-                    connectionStatus === 'error' ||
                     isViewingSchedule
                   }
                   slashCommands={slashCommands}

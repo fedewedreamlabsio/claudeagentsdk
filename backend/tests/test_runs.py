@@ -328,3 +328,46 @@ async def test_sandbox_reuse_across_workspace_sessions():
         assert create_resp.status_code == 201, create_resp.text
         run_payload = create_resp.json()
         assert run_payload["sandbox_id"] == "sandbox-123"
+
+
+async def test_blank_sandbox_id_blocks_reuse():
+    async with build_client() as client:
+        headers = auth_headers("reuse-block@example.com")
+        workspace_id = await _create_workspace(client, headers, name="Reuse Block Workspace")
+
+        with SessionLocal() as db:
+            user = db.query(User).filter(User.email == "reuse-block@example.com").first()
+            workspace = db.get(Workspace, workspace_id)
+
+            healthy_run, _ = create_run_record(
+                session=db,
+                workspace=workspace,
+                user_id=user.id,
+                message="Healthy run",
+                session_title="Session 1",
+            )
+            healthy_run.sandbox_id = "sandbox-healthy"
+            healthy_run.status = AgentRunStatus.COMPLETED
+            db.add(healthy_run)
+            db.commit()
+
+            quarantined_run, _ = create_run_record(
+                session=db,
+                workspace=workspace,
+                user_id=user.id,
+                message="Quarantined run",
+                session_title="Session 1",
+            )
+            quarantined_run.sandbox_id = ""
+            quarantined_run.status = AgentRunStatus.ERROR
+            db.add(quarantined_run)
+            db.commit()
+
+        create_resp = await client.post(
+            "/api/runs",
+            json={"workspace_id": workspace_id, "message": "Follow-up run"},
+            headers=headers,
+        )
+        assert create_resp.status_code == 201, create_resp.text
+        run_payload = create_resp.json()
+        assert run_payload["sandbox_id"] is None
