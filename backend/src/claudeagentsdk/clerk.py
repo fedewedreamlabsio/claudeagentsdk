@@ -51,13 +51,13 @@ def verify_clerk_token(token: str) -> ClerkIdentity:
     if not settings.clerk_secret_key:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Clerk secret key not configured")
 
-    # Use official Clerk SDK to verify the token
-    sdk = Clerk(bearer_auth=settings.clerk_secret_key)
-
-    # Build a mock httpx request with the token in Authorization header
-    mock_request = httpx.Request("GET", "http://localhost", headers={"Authorization": f"Bearer {token}"})
-
     try:
+        # Use official Clerk SDK to verify the token.
+        sdk = Clerk(bearer_auth=settings.clerk_secret_key)
+
+        # Build a mock httpx request with the token in Authorization header.
+        mock_request = httpx.Request("GET", "http://localhost", headers={"Authorization": f"Bearer {token}"})
+
         request_state = sdk.authenticate_request(
             mock_request,
             AuthenticateRequestOptions()
