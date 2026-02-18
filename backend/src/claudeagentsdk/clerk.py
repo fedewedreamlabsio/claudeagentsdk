@@ -62,22 +62,29 @@ def verify_clerk_token(token: str) -> ClerkIdentity:
             mock_request,
             AuthenticateRequestOptions()
         )
+
+        if not getattr(request_state, "is_signed_in", False):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=getattr(request_state, "reason", None) or "Invalid Clerk session token"
+            )
+
+        payload = getattr(request_state, "payload", None) or {}
+        if not isinstance(payload, dict):
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Failed to verify token with Clerk",
+            )
+        user_id = payload.get("sub", "")
+        if not user_id:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Clerk token missing user id")
+
+        return ClerkIdentity(
+            user_id=user_id,
+            email=payload.get("email"),
+            session_id=payload.get("sid"),
+        )
+    except HTTPException:
+        raise
     except Exception as exc:  # pragma: no cover - SDK errors
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Failed to verify token with Clerk") from exc
-
-    if not request_state.is_signed_in:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=request_state.reason or "Invalid Clerk session token"
-        )
-
-    payload = request_state.payload or {}
-    user_id = payload.get("sub", "")
-    if not user_id:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Clerk token missing user id")
-
-    return ClerkIdentity(
-        user_id=user_id,
-        email=payload.get("email"),
-        session_id=payload.get("sid"),
-    )

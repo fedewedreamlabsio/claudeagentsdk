@@ -50,3 +50,22 @@ def test_verify_clerk_token_wraps_authenticate_failures(monkeypatch):
 
     assert exc.value.status_code == 502
     assert "Failed to verify token with Clerk" in exc.value.detail
+
+
+def test_verify_clerk_token_handles_malformed_request_state(monkeypatch):
+    monkeypatch.setattr(clerk_module.settings, "clerk_test_mode", False)
+    monkeypatch.setattr(clerk_module.settings, "clerk_secret_key", "sk_test_dummy")
+
+    class MalformedStateClerk:
+        def __init__(self, bearer_auth):
+            _ = bearer_auth
+
+        def authenticate_request(self, *_args, **_kwargs):
+            return object()
+
+    monkeypatch.setattr(clerk_module, "Clerk", MalformedStateClerk)
+
+    with pytest.raises(HTTPException) as exc:
+        clerk_module.verify_clerk_token("dummy-token")
+
+    assert exc.value.status_code == 401
