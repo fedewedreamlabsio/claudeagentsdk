@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from fastapi import WebSocketDisconnect
@@ -53,7 +54,8 @@ class FakeClaudeSDKClient:
 async def test_websocket_sends_ready_event_without_local_variable_errors(monkeypatch, tmp_path):
     init_db()
     with SessionLocal() as session:
-        user = User(email="ws@example.com", clerk_user_id="ws@example.com", hashed_password="")
+        email = f"ws-{uuid4().hex}@example.com"
+        user = User(email=email, clerk_user_id=email, hashed_password="")
         session.add(user)
         session.commit()
         session.refresh(user)
@@ -84,7 +86,7 @@ async def test_websocket_sends_ready_event_without_local_variable_errors(monkeyp
         monkeypatch.setattr(app_module, "ClaudeAgentOptions", lambda **kwargs: kwargs)
         monkeypatch.setattr(app_module, "ClaudeSDKClient", FakeClaudeSDKClient)
 
-        websocket = FakeWebSocket(token="test-user:ws@example.com")
+        websocket = FakeWebSocket(token=f"test-user:{email}")
         await app_module.websocket_endpoint(websocket, workspace.id, session)
 
         assert websocket.accepted
