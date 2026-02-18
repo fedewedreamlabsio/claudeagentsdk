@@ -456,18 +456,6 @@ async def websocket_endpoint(
 
     await websocket.accept()
 
-    if mcp_secret_errors:
-        for server_name, missing in mcp_secret_errors:
-            missing_list = ", ".join(missing)
-            await websocket.send_json(
-                {
-                    "type": "mcp_status",
-                    "server": server_name,
-                    "status": "missing_secret",
-                    "error": f"Missing MCP secret(s): {missing_list}",
-                }
-            )
-
     # Check if there's existing conversation history for this session.
     # If so, use --continue flag to resume the most recent Claude session
     # for this workspace directory. Claude stores sessions per-directory in ~/.claude/projects/
@@ -516,6 +504,18 @@ async def websocket_endpoint(
                             logger.info("  MCP server '%s' config: %s", name, safe_cfg)
         except (json.JSONDecodeError, IOError) as e:
             logger.warning("Failed to load MCP config from %s: %s", mcp_config_path, e)
+
+    if mcp_secret_errors:
+        for server_name, missing in mcp_secret_errors:
+            missing_list = ", ".join(missing)
+            await websocket.send_json(
+                {
+                    "type": "mcp_status",
+                    "server": server_name,
+                    "status": "missing_secret",
+                    "error": f"Missing MCP secret(s): {missing_list}",
+                }
+            )
 
     # Create Claude SDK client - working in workspace directory
     def log_stderr(line: str):
