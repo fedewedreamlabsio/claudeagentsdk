@@ -64,9 +64,11 @@ def verify_clerk_token(token: str) -> ClerkIdentity:
         )
 
         if not getattr(request_state, "is_signed_in", False):
+            raw_reason = getattr(request_state, "reason", None)
+            reason_text = str(raw_reason).strip() if raw_reason is not None else ""
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=getattr(request_state, "reason", None) or "Invalid Clerk session token"
+                detail=reason_text or "Invalid Clerk session token"
             )
 
         payload = getattr(request_state, "payload", None) or {}

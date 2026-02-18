@@ -69,3 +69,31 @@ def test_verify_clerk_token_handles_malformed_request_state(monkeypatch):
         clerk_module.verify_clerk_token("dummy-token")
 
     assert exc.value.status_code == 401
+
+
+def test_verify_clerk_token_coerces_reason_to_string(monkeypatch):
+    monkeypatch.setattr(clerk_module.settings, "clerk_test_mode", False)
+    monkeypatch.setattr(clerk_module.settings, "clerk_secret_key", "sk_test_dummy")
+
+    class FakeReason:
+        def __str__(self):
+            return "TOKEN_INVALID"
+
+    class SignedOutClerk:
+        def __init__(self, bearer_auth):
+            _ = bearer_auth
+
+        def authenticate_request(self, *_args, **_kwargs):
+            class State:
+                is_signed_in = False
+                reason = FakeReason()
+
+            return State()
+
+    monkeypatch.setattr(clerk_module, "Clerk", SignedOutClerk)
+
+    with pytest.raises(HTTPException) as exc:
+        clerk_module.verify_clerk_token("dummy-token")
+
+    assert exc.value.status_code == 401
+    assert exc.value.detail == "TOKEN_INVALID"
