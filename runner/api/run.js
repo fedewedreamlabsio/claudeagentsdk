@@ -96,7 +96,7 @@ export default async function handler(req, res) {
       ...headers,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ status: 'running', sandbox_id: sandbox.sandboxId }),
+    body: JSON.stringify({ status: 'running', sandbox_id: sandbox.sandboxId, error_message: '' }),
   }).catch(() => null);
 
   const logRunnerEvent = async (content) => fetch(backendUrl(`/api/runs/${runId}/events`), {
@@ -656,7 +656,7 @@ async function main() {
   ].join(' ');
   await postEvents([{ type: 'log', payload: { content: 'Provider env: ' + providerSummary + '\n' } }]);
 
-  await setStatus('running');
+  await setStatus('running', { error_message: '' });
   await postEvents([{ type: 'log', payload: { content: 'Sandbox hydrated. Starting agent...\n' } }]);
 
   const systemPromptConfig = buildSystemPrompt(
@@ -669,7 +669,10 @@ async function main() {
     prompt: PROMPT,
     options: {
       cwd: WORKSPACE_DIR,
-      continue: true,
+      // Hotfix: stale transcript state can trigger Anthropic 400
+      // invalid data in redacted_thinking block and abort runs.
+      // Prefer fresh execution until transcript migration is handled.
+      continue: false,
       permissionMode: 'bypassPermissions',
       includePartialMessages: false,
       mcpServers,
@@ -832,7 +835,7 @@ async function main() {
   if (isError) {
     await setStatus('error', { error_message: errors.join('\n') || 'Agent run failed', total_cost_usd: totalCostUsd });
   } else {
-    await setStatus('completed', { total_cost_usd: totalCostUsd });
+    await setStatus('completed', { total_cost_usd: totalCostUsd, error_message: '' });
   }
 }
 
@@ -942,7 +945,7 @@ function run(cmd) {
 }
 
 async function main() {
-  await setStatus('running');
+  await setStatus('running', { error_message: '' });
   await postEvents([{ type: 'log', payload: { content: 'Bootstrapping sandbox (npm install)...\n' } }]);
 
   process.chdir('/vercel/sandbox');
@@ -955,7 +958,9 @@ async function main() {
     run('sudo dnf install -y curl ca-certificates');
   }
 
-  // Quick outbound connectivity check (so failures surface as a RunEvent).
+  // Quick outbound connectivity check.
+  // Do not hard-fail here: some sandbox environments restrict arbitrary
+  // egress domains even when backend + provider traffic is still allowed.
   await postEvents([{ type: 'log', payload: { content: 'Testing outbound network...\n' } }]);
   try {
     const status = execSync(
@@ -969,7 +974,14 @@ async function main() {
     const stdout = error?.stdout ? String(error.stdout) : '';
     const stderr = error?.stderr ? String(error.stderr) : '';
     const detail = [stdout, stderr].filter(Boolean).join('\n').trim();
-    throw new Error(detail || 'Outbound network test failed');
+    await postEvents([
+      {
+        type: 'log',
+        payload: {
+          content: 'Outbound network check failed (' + (detail || 'unknown error') + '). Continuing bootstrap.\n',
+        },
+      },
+    ]);
   }
 
   try {
