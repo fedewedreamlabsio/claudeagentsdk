@@ -1,6 +1,8 @@
 # Claude Agent Workspace
 
-Multi-workspace, agentic development environment powered by the Anthropic Agent SDK. It provides a FastAPI backend, a React/Vite frontend, and an optional runner service for sandboxed runs.
+Claude Agent Workspace is an open-source, multi-workspace agentic development platform built around the Anthropic Agent SDK. It combines a FastAPI backend, a React/Vite frontend, and an optional runner service so teams can manage files, run tool-enabled coding sessions, and use bring-your-own provider API keys per workspace.
+
+> Disclaimer: This project is not affiliated with, endorsed by, or sponsored by Anthropic.
 
 ## Key Features
 
@@ -17,7 +19,7 @@ Multi-workspace, agentic development environment powered by the Anthropic Agent 
 - `runner/` — Sandbox runner for async runs
 - `scripts/` — Project tooling (validators, etc.)
 
-## Local Development
+## Quickstart
 
 ### Prerequisites
 
@@ -69,6 +71,13 @@ OPENROUTER_BASE_URL=https://openrouter.ai/api
 - Set a **model** in workspace settings; it maps to `ANTHROPIC_MODEL`.
   - For OpenRouter, use the OpenRouter model ID (e.g., `google/gemini-3-pro-preview`).
   - Leaving the model blank lets the Claude CLI defaults apply (e.g., `ANTHROPIC_DEFAULT_*_MODEL`).
+
+## Security / Secrets
+
+- This project uses BYOK: users provide their own provider keys for each workspace.
+- Never commit credentials to git (API keys, tokens, private keys, `.env` files with real values).
+- Store local development secrets in untracked local env files (for example, `backend/.env`) and production secrets in your deployment secret manager (for example, Railway/Vercel/GitHub Actions secrets).
+- If a credential is exposed, remove it from the repo, rotate it at the provider, and redeploy with a new value.
 
 ## Runner Mode (Optional)
 

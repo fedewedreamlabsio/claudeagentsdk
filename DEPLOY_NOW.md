@@ -29,7 +29,7 @@ git push origin main
 In Railway → Your Backend Service → **"Variables"** tab:
 
 ```env
-ANTHROPIC_API_KEY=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
+ANTHROPIC_API_KEY=sk-ant-api03-your-key-here
 JWT_SECRET_KEY=<generate-random-secret>
 CLAUDE_CLI_PATH=/app/node_modules/.bin/claude
 WORKSPACE_ROOT=/data/workspaces
