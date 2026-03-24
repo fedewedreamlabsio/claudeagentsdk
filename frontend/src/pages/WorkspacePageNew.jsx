@@ -357,6 +357,7 @@ const WorkspacePageNew = () => {
   const focusedMetrics = focusedWorkspaceId ? tileMetrics[focusedWorkspaceId] : null;
   const topBarStatus = isGodMode ? focusedMetrics?.status || 'idle' : connectionStatus;
   const topBarCost = isGodMode ? focusedMetrics?.cost || 0 : totalCostUsd || 0;
+  const topBarWorkspaceId = isGodMode ? focusedWorkspaceId : selectedWorkspaceId;
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas text-white/90 ambient-glow overflow-x-hidden">
@@ -367,6 +368,7 @@ const WorkspacePageNew = () => {
         onLogout={() => signOut()}
         godMode={isGodMode}
         onToggleGodMode={handleToggleGodMode}
+        workspaceId={topBarWorkspaceId}
       />
 
       <div className="flex flex-1 min-h-0 overflow-hidden">
