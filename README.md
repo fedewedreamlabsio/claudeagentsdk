@@ -8,6 +8,7 @@ Claude Agent Workspace is an open-source, multi-workspace agentic development pl
 
 - Workspace-scoped chats with tool execution
 - File upload + browsing per workspace
+- One-click workspace ZIP export
 - MCP servers and plugins per workspace
 - BYOK per workspace with provider selection (Anthropic or OpenRouter)
 - Streaming responses (WebSocket) or sandboxed runs (Runner)

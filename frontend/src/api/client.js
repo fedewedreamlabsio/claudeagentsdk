@@ -48,6 +48,11 @@ export const api = {
   createWorkspace: (payload) => client.post('/api/workspaces/', payload),
   getWorkspace: (workspaceId) => client.get(`/api/workspaces/${workspaceId}`),
   deleteWorkspace: (workspaceId) => client.delete(`/api/workspaces/${workspaceId}`),
+  downloadWorkspaceSnapshot: (workspaceId, params) =>
+    client.get(`/api/workspaces/${workspaceId}/snapshot`, {
+      params: { include_hidden: params?.includeHidden ?? true },
+      responseType: 'blob',
+    }),
   getWorkspaceSettings: (workspaceId) =>
     client.get(`/api/workspaces/${workspaceId}/settings`),
   updateWorkspaceSettings: (workspaceId, payload) =>
